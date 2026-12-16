@@ -13,7 +13,9 @@ import { SHOT_TEMPLATE_PRESETS, VFX_TAG_OPTIONS } from '../data/templates';
 import { getProjectStats, getShotStats } from '../utils/exportReport';
 import { Badge } from '../components/Badge';
 import { FormModal } from '../components/FormModal';
+import { JoinCodeModal } from '../components/JoinCodeModal';
 import { ProgressBar } from '../components/ProgressBar';
+import { ShareProjectModal } from '../components/ShareProjectModal';
 import { colors, radii, spacing } from '../theme/colors';
 import type { Scene, ShotStatus, ShotTemplateType } from '../types/vfx';
 
@@ -39,10 +41,15 @@ export const ProjectsScreen: React.FC<ProjectsScreenProps> = ({ onOpenShot }) =>
     addScene,
     addShot,
     resetDemoProject,
-    syncStatus,
+    user,
+    firebaseConfigured,
+    signInGoogle,
+    cloudStatus,
   } = useVfxStore();
 
   const [viewingProjectId, setViewingProjectId] = useState<string | null>(null);
+  const [shareProject, setShareProject] = useState<typeof activeProject>(null);
+  const [showJoinModal, setShowJoinModal] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | ShotStatus>('all');
 
@@ -141,13 +148,22 @@ export const ProjectsScreen: React.FC<ProjectsScreenProps> = ({ onOpenShot }) =>
             <Ionicons name="chevron-back" size={20} color={colors.accent} />
             <Text style={styles.backText}>Projects</Text>
           </Pressable>
-          <Pressable
-            onPress={() => setShowNewScene(true)}
-            style={styles.primarySmallBtn}
-          >
-            <Ionicons name="add" size={16} color="#0B0E14" />
-            <Text style={styles.primarySmallBtnText}>Scene</Text>
-          </Pressable>
+          <View style={styles.rowCenter}>
+            <Pressable
+              onPress={() => setShareProject(currentProject)}
+              style={styles.addShotBtn}
+            >
+              <Ionicons name="share-social-outline" size={15} color={colors.accent} />
+              <Text style={styles.addShotText}>Share</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => setShowNewScene(true)}
+              style={styles.primarySmallBtn}
+            >
+              <Ionicons name="add" size={16} color="#0B0E14" />
+              <Text style={styles.primarySmallBtnText}>Scene</Text>
+            </Pressable>
+          </View>
         </View>
 
         <ScrollView contentContainerStyle={styles.scrollContent}>
@@ -477,21 +493,41 @@ export const ProjectsScreen: React.FC<ProjectsScreenProps> = ({ onOpenShot }) =>
       <View style={styles.header}>
         <View>
           <Text style={styles.brandTitle}>VFX SLATE</Text>
-          <Text style={styles.brandSub}>On-Set & Post-Production Supervision</Text>
+          <Text style={styles.brandSub}>
+            {user ? `${user.displayName} (${user.email})` : 'On-Set & Post-Production Supervision'}
+          </Text>
         </View>
-        <Pressable onPress={() => setShowNewProj(true)} style={styles.primarySmallBtn}>
-          <Ionicons name="add" size={16} color="#0B0E14" />
-          <Text style={styles.primarySmallBtnText}>Project</Text>
-        </Pressable>
+        <View style={styles.rowCenter}>
+          <Pressable onPress={() => setShowJoinModal(true)} style={styles.addShotBtn}>
+            <Ionicons name="key-outline" size={14} color={colors.accent} />
+            <Text style={styles.addShotText}>Join</Text>
+          </Pressable>
+          <Pressable onPress={() => setShowNewProj(true)} style={styles.primarySmallBtn}>
+            <Ionicons name="add" size={16} color="#0B0E14" />
+            <Text style={styles.primarySmallBtnText}>Project</Text>
+          </Pressable>
+        </View>
       </View>
 
       <ScrollView contentContainerStyle={styles.scrollContent}>
         <View style={styles.syncPillRow}>
           <Badge
-            label={syncStatus.state === 'synced' ? 'CLOUD SYNCED' : 'OFFLINE READY'}
-            color={syncStatus.state === 'synced' ? colors.success : colors.info}
-            bgColor={syncStatus.state === 'synced' ? colors.successSoft : colors.infoSoft}
+            label={
+              cloudStatus.mode === 'live'
+                ? 'LIVE GOOGLE SYNC'
+                : firebaseConfigured
+                ? 'GUEST OFFLINE'
+                : 'OFFLINE READY'
+            }
+            color={cloudStatus.mode === 'live' ? colors.success : colors.info}
+            bgColor={cloudStatus.mode === 'live' ? colors.successSoft : colors.infoSoft}
           />
+          {!user && firebaseConfigured && (
+            <Pressable onPress={signInGoogle} style={styles.addShotBtn}>
+              <Ionicons name="logo-google" size={13} color={colors.accent} />
+              <Text style={styles.addShotText}>Sign in</Text>
+            </Pressable>
+          )}
           {projects.length === 0 && (
             <Pressable onPress={resetDemoProject}>
               <Text style={styles.linkText}>Load Demo Shoot</Text>
@@ -502,6 +538,7 @@ export const ProjectsScreen: React.FC<ProjectsScreenProps> = ({ onOpenShot }) =>
         {projects.map((proj) => {
           const stats = getProjectStats(proj);
           const isCurrent = activeProject?.id === proj.id;
+          const crewCount = Object.keys(proj.members || {}).length;
           return (
             <Pressable
               key={proj.id}
@@ -513,13 +550,36 @@ export const ProjectsScreen: React.FC<ProjectsScreenProps> = ({ onOpenShot }) =>
             >
               <View style={styles.rowBetween}>
                 <Text style={styles.projectTitle}>{proj.name}</Text>
-                <Pressable
-                  onPress={() => deleteProject(proj.id)}
-                  hitSlop={10}
-                  style={{ padding: 4 }}
-                >
-                  <Ionicons name="trash-outline" size={17} color={colors.textMuted} />
-                </Pressable>
+                <View style={styles.rowCenter}>
+                  <Pressable
+                    onPress={() => setShareProject(proj)}
+                    hitSlop={10}
+                    style={{ padding: 4 }}
+                  >
+                    <Ionicons name="share-social-outline" size={17} color={colors.accent} />
+                  </Pressable>
+                  <Pressable
+                    onPress={() => deleteProject(proj.id)}
+                    hitSlop={10}
+                    style={{ padding: 4 }}
+                  >
+                    <Ionicons name="trash-outline" size={17} color={colors.textMuted} />
+                  </Pressable>
+                </View>
+              </View>
+              <View style={styles.tagRow}>
+                <Badge
+                  label={crewCount > 1 ? `SHARED • ${crewCount} CREW` : 'PERSONAL'}
+                  color={crewCount > 1 ? colors.info : colors.textSecondary}
+                  bgColor={crewCount > 1 ? colors.infoSoft : colors.surfaceElevated}
+                />
+                {proj.shareCode ? (
+                  <Badge
+                    label={`CODE: ${proj.shareCode}`}
+                    color={colors.accent}
+                    bgColor={colors.accentSoft}
+                  />
+                ) : null}
               </View>
               <Text style={styles.projectMeta}>
                 {proj.shootDate} • {proj.scenes.length} Scenes • {stats.shotCount} Shots
@@ -597,6 +657,16 @@ export const ProjectsScreen: React.FC<ProjectsScreenProps> = ({ onOpenShot }) =>
           <Text style={styles.submitBtnText}>Create Project</Text>
         </Pressable>
       </FormModal>
+
+      <ShareProjectModal
+        visible={Boolean(shareProject)}
+        project={shareProject}
+        onClose={() => setShareProject(null)}
+      />
+      <JoinCodeModal
+        visible={showJoinModal}
+        onClose={() => setShowJoinModal(false)}
+      />
     </View>
   );
 };

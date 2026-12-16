@@ -1,42 +1,56 @@
-import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   createChecklistFromTemplate,
   createDemoProject,
   EMPTY_CAMERA_DATA,
   makeId,
 } from '../data/templates';
+import { isFirebaseConfigured } from '../config/firebaseConfig';
 import {
-  loadLastSyncedAt,
+  completeRedirectSignIn,
+  signInWithGoogle,
+  signOutGoogle,
+  subscribeToAuthState,
+} from '../services/firebase';
+import {
+  createOrRotateShareCode,
+  deleteCloudProject,
+  disableProjectSharing,
+  joinProjectByShareCode,
+  removeProjectMember,
+  subscribeToUserProjects,
+  upsertCloudProject,
+} from '../services/firestoreSync';
+import {
   loadProjects,
   loadSelection,
-  loadSyncConfig,
-  saveLastSyncedAt,
+  loadUserProjectsCache,
   saveProjects,
   saveSelection,
-  saveSyncConfig,
+  saveUserProjectsCache,
 } from '../storage/localStore';
-import {
-  isSyncConfigured,
-  pullAllProjects,
-  pushAllProjects,
-  syncProjectsTwoWay,
-  testCloudConnection,
-} from '../sync/cloudSync';
 import type {
   CameraData,
   ChecklistCategory,
+  CloudSyncStatus,
   MediaReference,
   Project,
   Scene,
   Shot,
   ShotStatus,
   ShotTemplateType,
-  SyncConfig,
-  SyncStatus,
+  UserProfile,
 } from '../types/vfx';
 
 interface VfxStoreContextValue {
   isLoaded: boolean;
+  firebaseConfigured: boolean;
+  user: UserProfile | null;
+  authLoading: boolean;
+  authError: string | null;
+  cloudStatus: CloudSyncStatus;
+  localGuestProjectsCount: number;
+
   projects: Project[];
   activeProjectId: string | null;
   activeSceneId: string | null;
@@ -45,8 +59,15 @@ interface VfxStoreContextValue {
   activeScene: Scene | null;
   activeShot: Shot | null;
   previousShotInScene: Shot | null;
-  syncConfig: SyncConfig;
-  syncStatus: SyncStatus;
+
+  signInGoogle: () => Promise<void>;
+  signOutUser: () => Promise<void>;
+  importLocalProjectsToCloud: () => Promise<number>;
+  generateProjectShareCode: (projectId: string) => Promise<string>;
+  disableSharing: (projectId: string) => Promise<void>;
+  joinByShareCode: (code: string) => Promise<{ projectId: string; projectName: string }>;
+  removeCollaborator: (projectId: string, memberUid: string) => Promise<void>;
+  leaveSharedProject: (projectId: string) => Promise<void>;
 
   selectProject: (projectId: string | null) => void;
   selectShot: (projectId: string, sceneId: string, shotId: string) => void;
@@ -109,56 +130,48 @@ interface VfxStoreContextValue {
   updateMediaCaption: (mediaId: string, caption: string) => void;
 
   importProjectsFromJson: (imported: Project[]) => number;
-
-  updateSyncConfig: (patch: Partial<SyncConfig>) => void;
-  runTestConnection: () => Promise<{ ok: boolean; message: string }>;
-  runTwoWaySync: () => Promise<void>;
-  runPushSync: () => Promise<void>;
-  runPullSync: () => Promise<void>;
 }
-
-const DEFAULT_SYNC_CONFIG: SyncConfig = {
-  supabaseUrl: '',
-  supabaseAnonKey: '',
-  workspaceCode: '',
-  autoSync: false,
-};
 
 const VfxStoreContext = createContext<VfxStoreContextValue | null>(null);
 
 export const VfxStoreProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const firebaseConfigured = isFirebaseConfigured();
   const [isLoaded, setIsLoaded] = useState(false);
+  const [user, setUser] = useState<UserProfile | null>(null);
+  const [authLoading, setAuthLoading] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [cloudStatus, setCloudStatus] = useState<CloudSyncStatus>({
+    mode: 'offline',
+    message: 'Offline local mode active.',
+    lastSyncedAt: null,
+  });
+
   const [projects, setProjects] = useState<Project[]>([]);
+  const [localGuestProjectsCount, setLocalGuestProjectsCount] = useState(0);
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
   const [activeSceneId, setActiveSceneId] = useState<string | null>(null);
   const [activeShotId, setActiveShotId] = useState<string | null>(null);
-  const [syncConfig, setSyncConfig] = useState<SyncConfig>(DEFAULT_SYNC_CONFIG);
-  const [syncStatus, setSyncStatus] = useState<SyncStatus>({
-    lastSyncedAt: null,
-    pendingChanges: false,
-    state: 'idle',
-    message: 'Offline-first local storage active.',
-  });
 
+  const userRef = useRef<UserProfile | null>(null);
+  userRef.current = user;
+
+  // Initial local load + Firebase Auth subscription
   useEffect(() => {
     let mounted = true;
     (async () => {
-      const [storedProjects, storedSelection, storedSync, lastSync] = await Promise.all([
+      const [storedProjects, storedSelection] = await Promise.all([
         loadProjects(),
         loadSelection(),
-        loadSyncConfig(),
-        loadLastSyncedAt(),
       ]);
-
       if (!mounted) return;
 
-      const initialProjects =
+      const guestProjects =
         storedProjects && storedProjects.length > 0 ? storedProjects : [createDemoProject()];
-
-      setProjects(initialProjects);
+      setLocalGuestProjectsCount(storedProjects ? storedProjects.length : 0);
+      setProjects(guestProjects);
 
       const firstProj =
-        initialProjects.find((p) => p.id === storedSelection?.projectId) || initialProjects[0] || null;
+        guestProjects.find((p) => p.id === storedSelection?.projectId) || guestProjects[0] || null;
       const firstScene =
         firstProj?.scenes.find((s) => s.id === storedSelection?.sceneId) ||
         firstProj?.scenes[0] ||
@@ -171,28 +184,94 @@ export const VfxStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       setActiveProjectId(firstProj?.id ?? null);
       setActiveSceneId(firstScene?.id ?? null);
       setActiveShotId(firstShot?.id ?? null);
-
-      if (storedSync) setSyncConfig(storedSync);
-      if (lastSync) {
-        setSyncStatus((prev) => ({
-          ...prev,
-          lastSyncedAt: lastSync,
-          state: 'synced',
-          message: 'Last synced from cloud.',
-        }));
-      }
-
       setIsLoaded(true);
     })();
+
+    if (!firebaseConfigured) {
+      return () => {
+        mounted = false;
+      };
+    }
+
+    completeRedirectSignIn().catch(() => {});
+    const unsubAuth = subscribeToAuthState((nextUser) => {
+      if (!mounted) return;
+      setUser(nextUser);
+      if (!nextUser) {
+        setCloudStatus({
+          mode: 'offline',
+          message: 'Sign in with Google for personal & shared sync.',
+          lastSyncedAt: null,
+        });
+      }
+    });
+
     return () => {
       mounted = false;
+      unsubAuth();
     };
-  }, []);
+  }, [firebaseConfigured]);
 
+  // Real-time Firestore subscription when signed in
   useEffect(() => {
-    if (!isLoaded) return;
+    if (!user || !firebaseConfigured) return;
+
+    let active = true;
+    setCloudStatus({
+      mode: 'connecting',
+      message: 'Connecting to live Firestore sync...',
+      lastSyncedAt: null,
+    });
+
+    loadUserProjectsCache(user.uid).then((cached) => {
+      if (active && cached && cached.length > 0) {
+        setProjects(cached);
+      }
+    });
+
+    const unsub = subscribeToUserProjects(
+      user.uid,
+      (cloudProjects) => {
+        if (!active) return;
+        setProjects(cloudProjects);
+        saveUserProjectsCache(user.uid, cloudProjects);
+        setCloudStatus({
+          mode: 'live',
+          message: `Live Sync Active • ${cloudProjects.length} project(s)`,
+          lastSyncedAt: new Date().toISOString(),
+        });
+
+        setActiveProjectId((currProjId) => {
+          const found = cloudProjects.find((p) => p.id === currProjId) || cloudProjects[0] || null;
+          if (found && found.id !== currProjId) {
+            setActiveSceneId(found.scenes[0]?.id ?? null);
+            setActiveShotId(found.scenes[0]?.shots[0]?.id ?? null);
+          }
+          return found?.id ?? null;
+        });
+      },
+      (err) => {
+        if (!active) return;
+        setCloudStatus({
+          mode: 'error',
+          message: err.message || 'Firestore sync error.',
+          lastSyncedAt: null,
+        });
+      }
+    );
+
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, [user, firebaseConfigured]);
+
+  // Persist local guest storage when signed out
+  useEffect(() => {
+    if (!isLoaded || user) return;
     saveProjects(projects);
-  }, [projects, isLoaded]);
+    setLocalGuestProjectsCount(projects.length);
+  }, [projects, isLoaded, user]);
 
   useEffect(() => {
     if (!isLoaded) return;
@@ -202,11 +281,6 @@ export const VfxStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       shotId: activeShotId,
     });
   }, [activeProjectId, activeSceneId, activeShotId, isLoaded]);
-
-  useEffect(() => {
-    if (!isLoaded) return;
-    saveSyncConfig(syncConfig);
-  }, [syncConfig, isLoaded]);
 
   const activeProject = useMemo(
     () => projects.find((p) => p.id === activeProjectId) || null,
@@ -229,37 +303,118 @@ export const VfxStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return idx > 0 ? activeScene.shots[idx - 1] : null;
   }, [activeScene, activeShotId]);
 
-  const mutateProjects = (updater: (prev: Project[]) => Project[]) => {
-    setProjects((prev) => updater(prev));
-    setSyncStatus((prev) => ({
-      ...prev,
-      pendingChanges: true,
-    }));
+  const syncMutatedProject = (updatedProject: Project) => {
+    const currentUser = userRef.current;
+    if (!currentUser || !firebaseConfigured) return;
+    upsertCloudProject(updatedProject, currentUser).catch((err) => {
+      setCloudStatus((prev) => ({
+        ...prev,
+        mode: 'error',
+        message: err instanceof Error ? err.message : 'Cloud write failed (cached locally).',
+      }));
+    });
+  };
+
+  const mutateProjectById = (projectId: string, updater: (p: Project) => Project) => {
+    const now = new Date().toISOString();
+    setProjects((prev) =>
+      prev.map((p) => {
+        if (p.id !== projectId) return p;
+        const next = { ...updater(p), updatedAt: now };
+        syncMutatedProject(next);
+        return next;
+      })
+    );
   };
 
   const updateActiveShot = (updater: (shot: Shot) => Shot) => {
     if (!activeProjectId || !activeSceneId || !activeShotId) return;
     const now = new Date().toISOString();
-    mutateProjects((prev) =>
-      prev.map((p) =>
-        p.id !== activeProjectId
-          ? p
+    mutateProjectById(activeProjectId, (p) => ({
+      ...p,
+      scenes: p.scenes.map((sc) =>
+        sc.id !== activeSceneId
+          ? sc
           : {
-              ...p,
-              updatedAt: now,
-              scenes: p.scenes.map((sc) =>
-                sc.id !== activeSceneId
-                  ? sc
-                  : {
-                      ...sc,
-                      shots: sc.shots.map((sh) =>
-                        sh.id !== activeShotId ? sh : { ...updater(sh), updatedAt: now }
-                      ),
-                    }
+              ...sc,
+              shots: sc.shots.map((sh) =>
+                sh.id !== activeShotId ? sh : { ...updater(sh), updatedAt: now }
               ),
             }
-      )
+      ),
+    }));
+  };
+
+  const signInGoogle = async () => {
+    setAuthLoading(true);
+    setAuthError(null);
+    try {
+      await signInWithGoogle();
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Google Sign-In failed.');
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const signOutUser = async () => {
+    await signOutGoogle();
+    const stored = await loadProjects();
+    const guest = stored && stored.length > 0 ? stored : [createDemoProject()];
+    setProjects(guest);
+    setActiveProjectId(guest[0]?.id ?? null);
+    setActiveSceneId(guest[0]?.scenes[0]?.id ?? null);
+    setActiveShotId(guest[0]?.scenes[0]?.shots[0]?.id ?? null);
+  };
+
+  const importLocalProjectsToCloud = async () => {
+    if (!user) throw new Error('Sign in with Google first.');
+    const local = (await loadProjects()) || [];
+    for (const proj of local) {
+      await upsertCloudProject(proj, user);
+    }
+    return local.length;
+  };
+
+  const generateProjectShareCode = async (projectId: string) => {
+    if (!user) throw new Error('Sign in with Google to generate a Share Code.');
+    const proj = projects.find((p) => p.id === projectId);
+    if (!proj) throw new Error('Project not found.');
+    const code = await createOrRotateShareCode(proj, user);
+    setProjects((prev) =>
+      prev.map((p) => (p.id === projectId ? { ...p, shareCode: code } : p))
     );
+    return code;
+  };
+
+  const disableSharing = async (projectId: string) => {
+    const proj = projects.find((p) => p.id === projectId);
+    if (!proj) return;
+    await disableProjectSharing(proj);
+    setProjects((prev) =>
+      prev.map((p) => (p.id === projectId ? { ...p, shareCode: null } : p))
+    );
+  };
+
+  const joinByShareCode = async (code: string) => {
+    if (!user) throw new Error('Sign in with Google first to join a shared project.');
+    const res = await joinProjectByShareCode(code, user);
+    setActiveProjectId(res.projectId);
+    return res;
+  };
+
+  const removeCollaborator = async (projectId: string, memberUid: string) => {
+    await removeProjectMember(projectId, memberUid);
+  };
+
+  const leaveSharedProject = async (projectId: string) => {
+    if (!user) return;
+    await removeProjectMember(projectId, user.uid);
+    if (activeProjectId === projectId) {
+      setActiveProjectId(null);
+      setActiveSceneId(null);
+      setActiveShotId(null);
+    }
   };
 
   const selectProject = (projectId: string | null) => {
@@ -293,11 +448,28 @@ export const VfxStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       name: input.name.trim() || 'Untitled Shoot',
       productionCode: input.productionCode.trim(),
       director: input.director.trim(),
-      vfxSupervisor: input.vfxSupervisor.trim(),
+      vfxSupervisor: input.vfxSupervisor.trim() || user?.displayName || '',
       shootDate: input.shootDate.trim() || now.slice(0, 10),
       location: input.location.trim(),
       notes: '',
       updatedAt: now,
+      ownerUid: user?.uid,
+      ownerName: user?.displayName,
+      ownerEmail: user?.email,
+      memberUids: user ? [user.uid] : undefined,
+      members: user
+        ? {
+            [user.uid]: {
+              uid: user.uid,
+              name: user.displayName,
+              email: user.email,
+              photoURL: user.photoURL,
+              role: 'owner',
+              joinedAt: now,
+            },
+          }
+        : undefined,
+      shareCode: null,
       scenes: [
         {
           id: sceneId,
@@ -329,7 +501,8 @@ export const VfxStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       ],
     };
 
-    mutateProjects((prev) => [newProj, ...prev]);
+    setProjects((prev) => [newProj, ...prev]);
+    syncMutatedProject(newProj);
     setActiveProjectId(id);
     setActiveSceneId(sceneId);
     setActiveShotId(shotId);
@@ -337,7 +510,8 @@ export const VfxStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const deleteProject = (projectId: string) => {
-    mutateProjects((prev) => {
+    const target = projects.find((p) => p.id === projectId);
+    setProjects((prev) => {
       const next = prev.filter((p) => p.id !== projectId);
       if (activeProjectId === projectId) {
         const fallback = next[0] || null;
@@ -347,11 +521,15 @@ export const VfxStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       }
       return next;
     });
+    if (user && firebaseConfigured && target) {
+      deleteCloudProject(projectId, target.shareCode).catch(() => {});
+    }
   };
 
   const resetDemoProject = () => {
     const demo = createDemoProject();
-    mutateProjects((prev) => [demo, ...prev.filter((p) => p.id !== demo.id)]);
+    setProjects((prev) => [demo, ...prev.filter((p) => p.id !== demo.id)]);
+    syncMutatedProject(demo);
     setActiveProjectId(demo.id);
     setActiveSceneId(demo.scenes[0].id);
     setActiveShotId(demo.scenes[0].shots[0].id);
@@ -359,7 +537,6 @@ export const VfxStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const addScene: VfxStoreContextValue['addScene'] = (projectId, input) => {
     const id = makeId('sc');
-    const now = new Date().toISOString();
     const newScene: Scene = {
       id,
       sceneNumber: input.sceneNumber.trim() || '01',
@@ -370,23 +547,18 @@ export const VfxStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       notes: '',
       shots: [],
     };
-    mutateProjects((prev) =>
-      prev.map((p) =>
-        p.id !== projectId ? p : { ...p, updatedAt: now, scenes: [...p.scenes, newScene] }
-      )
-    );
+    mutateProjectById(projectId, (p) => ({
+      ...p,
+      scenes: [...p.scenes, newScene],
+    }));
     return id;
   };
 
   const deleteScene = (projectId: string, sceneId: string) => {
-    const now = new Date().toISOString();
-    mutateProjects((prev) =>
-      prev.map((p) =>
-        p.id !== projectId
-          ? p
-          : { ...p, updatedAt: now, scenes: p.scenes.filter((s) => s.id !== sceneId) }
-      )
-    );
+    mutateProjectById(projectId, (p) => ({
+      ...p,
+      scenes: p.scenes.filter((s) => s.id !== sceneId),
+    }));
     if (activeSceneId === sceneId) {
       setActiveSceneId(null);
       setActiveShotId(null);
@@ -413,19 +585,12 @@ export const VfxStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       updatedAt: now,
     };
 
-    mutateProjects((prev) =>
-      prev.map((p) =>
-        p.id !== projectId
-          ? p
-          : {
-              ...p,
-              updatedAt: now,
-              scenes: p.scenes.map((sc) =>
-                sc.id !== sceneId ? sc : { ...sc, shots: [...sc.shots, newShot] }
-              ),
-            }
-      )
-    );
+    mutateProjectById(projectId, (p) => ({
+      ...p,
+      scenes: p.scenes.map((sc) =>
+        sc.id !== sceneId ? sc : { ...sc, shots: [...sc.shots, newShot] }
+      ),
+    }));
     setActiveProjectId(projectId);
     setActiveSceneId(sceneId);
     setActiveShotId(id);
@@ -433,22 +598,12 @@ export const VfxStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const deleteShot = (projectId: string, sceneId: string, shotId: string) => {
-    const now = new Date().toISOString();
-    mutateProjects((prev) =>
-      prev.map((p) =>
-        p.id !== projectId
-          ? p
-          : {
-              ...p,
-              updatedAt: now,
-              scenes: p.scenes.map((sc) =>
-                sc.id !== sceneId
-                  ? sc
-                  : { ...sc, shots: sc.shots.filter((sh) => sh.id !== shotId) }
-              ),
-            }
-      )
-    );
+    mutateProjectById(projectId, (p) => ({
+      ...p,
+      scenes: p.scenes.map((sc) =>
+        sc.id !== sceneId ? sc : { ...sc, shots: sc.shots.filter((sh) => sh.id !== shotId) }
+      ),
+    }));
     if (activeShotId === shotId) {
       setActiveShotId(null);
     }
@@ -471,6 +626,7 @@ export const VfxStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const toggleChecklistItem = (itemId: string) => {
     const now = new Date().toISOString();
+    const checker = user?.displayName || user?.email || undefined;
     updateActiveShot((sh) => ({
       ...sh,
       checklist: sh.checklist.map((item) =>
@@ -481,6 +637,7 @@ export const VfxStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               checked: !item.checked,
               notApplicable: false,
               checkedAt: !item.checked ? now : undefined,
+              checkedBy: !item.checked ? checker : undefined,
             }
       ),
     }));
@@ -496,6 +653,7 @@ export const VfxStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               ...item,
               notApplicable: !item.notApplicable,
               checked: false,
+              checkedBy: undefined,
             }
       ),
     }));
@@ -581,9 +739,12 @@ export const VfxStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const importProjectsFromJson = (imported: Project[]) => {
     const map = new Map<string, Project>();
     projects.forEach((p) => map.set(p.id, p));
-    imported.forEach((p) => map.set(p.id, p));
+    imported.forEach((p) => {
+      map.set(p.id, p);
+      syncMutatedProject(p);
+    });
     const merged = Array.from(map.values());
-    mutateProjects(() => merged);
+    setProjects(merged);
     if (imported[0]) {
       setActiveProjectId(imported[0].id);
       setActiveSceneId(imported[0].scenes[0]?.id ?? null);
@@ -592,94 +753,16 @@ export const VfxStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return imported.length;
   };
 
-  const updateSyncConfig = (patch: Partial<SyncConfig>) => {
-    setSyncConfig((prev) => ({ ...prev, ...patch }));
-  };
-
-  const runTestConnection = async () => {
-    return testCloudConnection(syncConfig);
-  };
-
-  const runTwoWaySync = async () => {
-    if (!isSyncConfigured(syncConfig)) {
-      setSyncStatus((prev) => ({
-        ...prev,
-        state: 'error',
-        message: 'Enter Supabase URL, Anon Key, and Workspace Code first.',
-      }));
-      return;
-    }
-    setSyncStatus((prev) => ({ ...prev, state: 'syncing', message: 'Syncing with cloud...' }));
-    try {
-      const res = await syncProjectsTwoWay(syncConfig, projects);
-      setProjects(res.mergedProjects);
-      await saveLastSyncedAt(res.syncedAt);
-      setSyncStatus({
-        lastSyncedAt: res.syncedAt,
-        pendingChanges: false,
-        state: 'synced',
-        message: `Synced: ${res.pushedCount} pushed, ${res.pulledCount} pulled.`,
-      });
-    } catch (err) {
-      setSyncStatus((prev) => ({
-        ...prev,
-        state: 'error',
-        message: err instanceof Error ? err.message : 'Sync failed.',
-      }));
-    }
-  };
-
-  const runPushSync = async () => {
-    setSyncStatus((prev) => ({ ...prev, state: 'syncing', message: 'Pushing to cloud...' }));
-    try {
-      const res = await pushAllProjects(syncConfig, projects);
-      await saveLastSyncedAt(res.syncedAt);
-      setSyncStatus({
-        lastSyncedAt: res.syncedAt,
-        pendingChanges: false,
-        state: 'synced',
-        message: `Pushed ${res.pushedCount} project(s) to cloud.`,
-      });
-    } catch (err) {
-      setSyncStatus((prev) => ({
-        ...prev,
-        state: 'error',
-        message: err instanceof Error ? err.message : 'Push failed.',
-      }));
-    }
-  };
-
-  const runPullSync = async () => {
-    setSyncStatus((prev) => ({ ...prev, state: 'syncing', message: 'Pulling from cloud...' }));
-    try {
-      const res = await pullAllProjects(syncConfig);
-      if (res.projects.length > 0) {
-        setProjects(res.projects);
-        const first = res.projects[0];
-        setActiveProjectId(first.id);
-        setActiveSceneId(first.scenes[0]?.id ?? null);
-        setActiveShotId(first.scenes[0]?.shots[0]?.id ?? null);
-      }
-      await saveLastSyncedAt(res.syncedAt);
-      setSyncStatus({
-        lastSyncedAt: res.syncedAt,
-        pendingChanges: false,
-        state: 'synced',
-        message: `Pulled ${res.projects.length} project(s) from cloud.`,
-      });
-    } catch (err) {
-      setSyncStatus((prev) => ({
-        ...prev,
-        state: 'error',
-        message: err instanceof Error ? err.message : 'Pull failed.',
-      }));
-    }
-  };
-
   return (
     <VfxStoreContext.Provider
       value={{
         isLoaded,
+        firebaseConfigured,
+        user,
+        authLoading,
+        authError,
+        cloudStatus,
+        localGuestProjectsCount,
         projects,
         activeProjectId,
         activeSceneId,
@@ -688,8 +771,14 @@ export const VfxStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         activeScene,
         activeShot,
         previousShotInScene,
-        syncConfig,
-        syncStatus,
+        signInGoogle,
+        signOutUser,
+        importLocalProjectsToCloud,
+        generateProjectShareCode,
+        disableSharing,
+        joinByShareCode,
+        removeCollaborator,
+        leaveSharedProject,
         selectProject,
         selectShot,
         addProject,
@@ -713,11 +802,6 @@ export const VfxStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         deleteMediaReference,
         updateMediaCaption,
         importProjectsFromJson,
-        updateSyncConfig,
-        runTestConnection,
-        runTwoWaySync,
-        runPushSync,
-        runPullSync,
       }}
     >
       {children}

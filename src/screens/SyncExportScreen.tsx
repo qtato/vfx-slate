@@ -4,7 +4,6 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Switch,
   Text,
   TextInput,
   View,
@@ -19,27 +18,31 @@ import {
 } from '../utils/exportReport';
 import { Badge } from '../components/Badge';
 import { FormModal } from '../components/FormModal';
+import { JoinCodeModal } from '../components/JoinCodeModal';
+import { ShareProjectModal } from '../components/ShareProjectModal';
 import { colors, radii, spacing } from '../theme/colors';
 
 export const SyncExportScreen: React.FC = () => {
   const {
     projects,
     activeProject,
-    syncConfig,
-    syncStatus,
-    updateSyncConfig,
-    runTestConnection,
-    runTwoWaySync,
-    runPushSync,
-    runPullSync,
+    firebaseConfigured,
+    user,
+    authLoading,
+    authError,
+    cloudStatus,
+    localGuestProjectsCount,
+    signInGoogle,
+    signOutUser,
+    importLocalProjectsToCloud,
     importProjectsFromJson,
   } = useVfxStore();
 
   const [exportMsg, setExportMsg] = useState<string | null>(null);
-  const [testResult, setTestResult] = useState<string | null>(null);
   const [showImport, setShowImport] = useState(false);
   const [importText, setImportText] = useState('');
-  const [showGuide, setShowGuide] = useState(false);
+  const [showJoin, setShowJoin] = useState(false);
+  const [showShare, setShowShare] = useState(false);
 
   const handleExport = async (type: 'pdf' | 'csv' | 'json') => {
     try {
@@ -68,34 +71,38 @@ export const SyncExportScreen: React.FC = () => {
       const count = importProjectsFromJson(imported);
       setImportText('');
       setShowImport(false);
-      setExportMsg(`Imported ${count} project(s) into local storage.`);
+      setExportMsg(`Imported ${count} project(s).`);
     } catch (err) {
       Alert.alert('Invalid JSON', err instanceof Error ? err.message : 'Could not parse JSON.');
     }
   };
 
-  const handleTest = async () => {
-    const res = await runTestConnection();
-    setTestResult(res.message);
+  const handleUploadLocal = async () => {
+    try {
+      const count = await importLocalProjectsToCloud();
+      setExportMsg(`Uploaded ${count} local project(s) to your Google cloud account.`);
+    } catch (err) {
+      Alert.alert('Upload Error', err instanceof Error ? err.message : 'Upload failed.');
+    }
   };
 
   return (
     <View style={styles.container}>
       <View style={styles.header}>
-        <Text style={styles.headerTitle}>Sync & VFX Turnover Export</Text>
+        <Text style={styles.headerTitle}>Account, Sync & Export</Text>
         <Badge
-          label={syncStatus.state.toUpperCase()}
+          label={cloudStatus.mode.toUpperCase()}
           color={
-            syncStatus.state === 'synced'
+            cloudStatus.mode === 'live'
               ? colors.success
-              : syncStatus.state === 'error'
+              : cloudStatus.mode === 'error'
               ? colors.danger
               : colors.info
           }
           bgColor={
-            syncStatus.state === 'synced'
+            cloudStatus.mode === 'live'
               ? colors.successSoft
-              : syncStatus.state === 'error'
+              : cloudStatus.mode === 'error'
               ? colors.dangerSoft
               : colors.infoSoft
           }
@@ -103,6 +110,74 @@ export const SyncExportScreen: React.FC = () => {
       </View>
 
       <ScrollView contentContainerStyle={styles.scrollContent}>
+        {/* Google Account & Live Sync */}
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>Google Account & Crew Sync</Text>
+          {!firebaseConfigured ? (
+            <Text style={styles.cardSub}>
+              Offline local mode active. Add your Firebase Web Config in `src/config/firebaseConfig.ts` to enable Gmail Sign-In and Share Codes.
+            </Text>
+          ) : !user ? (
+            <>
+              <Text style={styles.cardSub}>
+                Sign in with your Gmail account to save personal projects in the cloud and share live checklists with crew using a Share Code.
+              </Text>
+              {authError && <Text style={styles.errorMsg}>{authError}</Text>}
+              <Pressable
+                onPress={signInGoogle}
+                disabled={authLoading}
+                style={styles.primaryBtn}
+              >
+                <Ionicons name="logo-google" size={18} color="#0B0E14" />
+                <Text style={styles.primaryBtnText}>
+                  {authLoading ? 'Signing in...' : 'Sign in with Google (Gmail)'}
+                </Text>
+              </Pressable>
+            </>
+          ) : (
+            <>
+              <View style={styles.userCard}>
+                <View style={styles.avatarCircle}>
+                  <Text style={styles.avatarText}>
+                    {user.displayName.slice(0, 2).toUpperCase()}
+                  </Text>
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.userName}>{user.displayName}</Text>
+                  <Text style={styles.userEmail}>{user.email}</Text>
+                </View>
+                <Pressable onPress={signOutUser} style={styles.signOutBtn}>
+                  <Text style={styles.signOutText}>Sign Out</Text>
+                </Pressable>
+              </View>
+
+              <Text style={styles.statusLine}>{cloudStatus.message}</Text>
+
+              <View style={styles.btnRow}>
+                <Pressable onPress={() => setShowJoin(true)} style={styles.secondaryBtn}>
+                  <Ionicons name="key-outline" size={16} color={colors.accent} />
+                  <Text style={styles.secondaryBtnText}>Join with Code</Text>
+                </Pressable>
+                {activeProject && (
+                  <Pressable onPress={() => setShowShare(true)} style={styles.secondaryBtn}>
+                    <Ionicons name="share-social-outline" size={16} color={colors.accent} />
+                    <Text style={styles.secondaryBtnText}>Share Active</Text>
+                  </Pressable>
+                )}
+              </View>
+
+              {localGuestProjectsCount > 0 && (
+                <Pressable onPress={handleUploadLocal} style={styles.ghostBtn}>
+                  <Ionicons name="cloud-upload-outline" size={16} color={colors.textSecondary} />
+                  <Text style={styles.ghostBtnText}>
+                    Upload {localGuestProjectsCount} Offline Project(s) to Cloud
+                  </Text>
+                </Pressable>
+              )}
+            </>
+          )}
+        </View>
+
         {/* Export Section */}
         <View style={styles.card}>
           <Text style={styles.cardTitle}>VFX Turnover Reports</Text>
@@ -133,105 +208,6 @@ export const SyncExportScreen: React.FC = () => {
 
           {exportMsg && <Text style={styles.successMsg}>{exportMsg}</Text>}
         </View>
-
-        {/* Cloud Sync Section */}
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>Team Cloud Sync (Optional Supabase)</Text>
-          <Text style={styles.cardSub}>
-            Works 100% offline on set. Connect Supabase to sync projects across VFX Sup, Data Wrangler, and Post.
-          </Text>
-
-          <Text style={styles.statusLine}>
-            Status: {syncStatus.message}
-            {syncStatus.lastSyncedAt
-              ? ` (${new Date(syncStatus.lastSyncedAt).toLocaleTimeString()})`
-              : ''}
-          </Text>
-
-          <Text style={styles.inputLabel}>Supabase Project URL</Text>
-          <TextInput
-            style={styles.input}
-            placeholder="https://xxxx.supabase.co"
-            placeholderTextColor={colors.textMuted}
-            autoCapitalize="none"
-            value={syncConfig.supabaseUrl}
-            onChangeText={(v) => updateSyncConfig({ supabaseUrl: v })}
-          />
-
-          <Text style={styles.inputLabel}>Supabase Anon Key</Text>
-          <TextInput
-            style={styles.input}
-            placeholder="eyJhbGciOi..."
-            placeholderTextColor={colors.textMuted}
-            autoCapitalize="none"
-            secureTextEntry
-            value={syncConfig.supabaseAnonKey}
-            onChangeText={(v) => updateSyncConfig({ supabaseAnonKey: v })}
-          />
-
-          <Text style={styles.inputLabel}>Team Workspace Code</Text>
-          <TextInput
-            style={styles.input}
-            placeholder="e.g. AETHER-UNIT1"
-            placeholderTextColor={colors.textMuted}
-            autoCapitalize="characters"
-            value={syncConfig.workspaceCode}
-            onChangeText={(v) => updateSyncConfig({ workspaceCode: v })}
-          />
-
-          <View style={styles.switchRow}>
-            <Text style={styles.switchLabel}>Auto-Sync when online</Text>
-            <Switch
-              value={syncConfig.autoSync}
-              onValueChange={(v) => updateSyncConfig({ autoSync: v })}
-              trackColor={{ false: colors.border, true: colors.accentSoft }}
-              thumbColor={syncConfig.autoSync ? colors.accent : colors.textMuted}
-            />
-          </View>
-
-          <View style={styles.btnRow}>
-            <Pressable onPress={handleTest} style={styles.secondaryBtn}>
-              <Text style={styles.secondaryBtnText}>Test Connection</Text>
-            </Pressable>
-            <Pressable onPress={runTwoWaySync} style={styles.primaryBtnFlex}>
-              <Text style={styles.primaryBtnText}>Sync Now</Text>
-            </Pressable>
-          </View>
-
-          <View style={styles.btnRow}>
-            <Pressable onPress={runPushSync} style={styles.ghostBtnFlex}>
-              <Text style={styles.ghostBtnText}>Push Local → Cloud</Text>
-            </Pressable>
-            <Pressable onPress={runPullSync} style={styles.ghostBtnFlex}>
-              <Text style={styles.ghostBtnText}>Pull Cloud → Local</Text>
-            </Pressable>
-          </View>
-
-          {testResult && <Text style={styles.infoMsg}>{testResult}</Text>}
-
-          <Pressable onPress={() => setShowGuide((v) => !v)} style={styles.guideToggle}>
-            <Text style={styles.guideToggleText}>
-              {showGuide ? 'Hide' : 'Show'} 2-Minute Supabase Setup Guide
-            </Text>
-            <Ionicons
-              name={showGuide ? 'chevron-up' : 'chevron-down'}
-              size={16}
-              color={colors.info}
-            />
-          </Pressable>
-
-          {showGuide && (
-            <View style={styles.guideBox}>
-              <Text style={styles.guideText}>
-                1. Create a free project at supabase.com.{'\n'}
-                2. Open SQL Editor and run the contents of{' '}
-                <Text style={{ fontWeight: '700' }}>supabase/schema.sql</Text> from this repo.{'\n'}
-                3. Copy Project URL & Anon Key into the fields above.{'\n'}
-                4. Share the same Team Workspace Code with your crew.
-              </Text>
-            </View>
-          )}
-        </View>
       </ScrollView>
 
       <FormModal
@@ -254,6 +230,13 @@ export const SyncExportScreen: React.FC = () => {
           <Text style={styles.primaryBtnText}>Import Projects</Text>
         </Pressable>
       </FormModal>
+
+      <JoinCodeModal visible={showJoin} onClose={() => setShowJoin(false)} />
+      <ShareProjectModal
+        visible={showShare}
+        project={activeProject}
+        onClose={() => setShowShare(false)}
+      />
     </View>
   );
 };
@@ -281,8 +264,38 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   cardTitle: { color: colors.textPrimary, fontSize: 16, fontWeight: '700' },
-  cardSub: { color: colors.textSecondary, fontSize: 12 },
-  statusLine: { color: colors.info, fontSize: 12, fontWeight: '600' },
+  cardSub: { color: colors.textSecondary, fontSize: 12, lineHeight: 18 },
+  statusLine: { color: colors.success, fontSize: 12, fontWeight: '600' },
+  errorMsg: { color: colors.danger, fontSize: 12, fontWeight: '600' },
+  userCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    backgroundColor: colors.surfaceElevated,
+    padding: spacing.md,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  avatarCircle: {
+    width: 38,
+    height: 38,
+    borderRadius: 999,
+    backgroundColor: colors.accentSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarText: { color: colors.accent, fontSize: 14, fontWeight: '800' },
+  userName: { color: colors.textPrimary, fontSize: 14, fontWeight: '700' },
+  userEmail: { color: colors.textSecondary, fontSize: 12 },
+  signOutBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: radii.pill,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  signOutText: { color: colors.textSecondary, fontSize: 11, fontWeight: '700' },
   primaryBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -290,14 +303,6 @@ const styles = StyleSheet.create({
     gap: 8,
     backgroundColor: colors.accent,
     paddingVertical: 12,
-    borderRadius: radii.md,
-  },
-  primaryBtnFlex: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.accent,
-    paddingVertical: 11,
     borderRadius: radii.md,
   },
   primaryBtnText: { color: '#0B0E14', fontSize: 14, fontWeight: '800' },
@@ -326,20 +331,8 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     borderRadius: radii.md,
   },
-  ghostBtnFlex: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.surfaceElevated,
-    borderWidth: 1,
-    borderColor: colors.border,
-    paddingVertical: 9,
-    borderRadius: radii.md,
-  },
   ghostBtnText: { color: colors.textSecondary, fontSize: 12, fontWeight: '600' },
   successMsg: { color: colors.success, fontSize: 12, fontWeight: '600' },
-  infoMsg: { color: colors.info, fontSize: 12, fontWeight: '600' },
-  inputLabel: { color: colors.textSecondary, fontSize: 12, fontWeight: '600', marginTop: 2 },
   input: {
     backgroundColor: colors.surfaceElevated,
     borderWidth: 1,
@@ -350,26 +343,4 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
     fontSize: 13,
   },
-  switchRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 4,
-  },
-  switchLabel: { color: colors.textPrimary, fontSize: 13, fontWeight: '600' },
-  guideToggle: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingTop: 6,
-  },
-  guideToggleText: { color: colors.info, fontSize: 12, fontWeight: '700' },
-  guideBox: {
-    backgroundColor: colors.surfaceElevated,
-    borderRadius: radii.md,
-    padding: spacing.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  guideText: { color: colors.textSecondary, fontSize: 12, lineHeight: 18 },
 });

@@ -88,3 +88,28 @@ export async function saveLastSyncedAt(iso: string | null): Promise<void> {
     // Ignore
   }
 }
+
+export async function loadUserProjectsCache(uid: string): Promise<Project[] | null> {
+  try {
+    const raw = await AsyncStorage.getItem(`@vfx_slate/user_projects_${uid}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function saveUserProjectsCache(
+  uid: string,
+  projects: Project[]
+): Promise<void> {
+  try {
+    await AsyncStorage.setItem(
+      `@vfx_slate/user_projects_${uid}`,
+      JSON.stringify(projects)
+    );
+  } catch {
+    // Ignore
+  }
+}

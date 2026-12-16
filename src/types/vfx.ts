@@ -32,6 +32,7 @@ export interface ChecklistItem {
   critical: boolean;
   notApplicable: boolean;
   checkedAt?: string;
+  checkedBy?: string;
   note: string;
   custom?: boolean;
 }
@@ -93,6 +94,28 @@ export interface Scene {
   shots: Shot[];
 }
 
+export interface UserProfile {
+  uid: string;
+  displayName: string;
+  email: string;
+  photoURL: string | null;
+}
+
+export interface ProjectMember {
+  uid: string;
+  name: string;
+  email: string;
+  photoURL?: string | null;
+  role: 'owner' | 'editor';
+  joinedAt: string;
+}
+
+export interface CloudSyncStatus {
+  mode: 'offline' | 'connecting' | 'live' | 'error';
+  message: string;
+  lastSyncedAt: string | null;
+}
+
 export interface Project {
   id: string;
   name: string;
@@ -105,6 +128,13 @@ export interface Project {
   scenes: Scene[];
   updatedAt: string;
   deleted?: boolean;
+  ownerUid?: string;
+  ownerName?: string;
+  ownerEmail?: string;
+  memberUids?: string[];
+  members?: Record<string, ProjectMember>;
+  shareCode?: string | null;
+  lastEditedBy?: { uid: string; name: string; email: string };
 }
 
 export interface SyncConfig {

@@ -23,7 +23,8 @@ npx.cmd expo start
 npx.cmd expo start --web
 ```
 
-## Optional Team Cloud Sync (Supabase)
-1. Create a free project at [supabase.com](https://supabase.com).
-2. Run `supabase/schema.sql` in the Supabase SQL Editor.
-3. Open **Sync & Export** in the app and enter your Project URL, Anon Key, and a shared Team Workspace Code.
+## Google Sign-In & Live Share Codes (Free Firebase Spark Tier)
+1. Create a free project at [console.firebase.google.com](https://console.firebase.google.com).
+2. Enable **Authentication → Sign-in method → Google**, and add `qtato.github.io` under **Authentication → Settings → Authorized domains**.
+3. Create **Cloud Firestore** and paste the rules from `firestore.rules` into **Firestore → Rules**.
+4. Register a **Web App** in Project Settings and paste `firebaseConfig` into `src/config/firebaseConfig.ts`.

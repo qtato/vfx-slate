@@ -1,4 +1,4 @@
-const CACHE_NAME = 'vfx-slate-v1797390396144';
+const CACHE_NAME = 'vfx-slate-v1797392155477';
 const PRECACHE_URLS = [
   "/vfx-slate/",
   "/vfx-slate/apple-touch-icon.png",
@@ -27,7 +27,7 @@ const PRECACHE_URLS = [
   "/vfx-slate/index.html",
   "/vfx-slate/manifest.json",
   "/vfx-slate/metadata.json",
-  "/vfx-slate/_expo/static/js/web/index-dfeabbf25d5e8a1e9761fddf8991ec95.js"
+  "/vfx-slate/_expo/static/js/web/index-ff4d4357cc3b31296ebdb2b82376867b.js"
 ];
 
 self.addEventListener('install', (event) => {
@@ -49,6 +49,7 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith('/__/')) return;
 
   event.respondWith(
     caches.match(req).then((cached) => {

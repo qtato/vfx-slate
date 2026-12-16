@@ -330,6 +330,11 @@ export const ActiveShotScreen: React.FC = () => {
                               bgColor={colors.surface}
                             />
                           )}
+                          {item.checked && item.checkedBy && (
+                            <Text style={styles.checkedByText} numberOfLines={1}>
+                              ✓ {item.checkedBy}
+                            </Text>
+                          )}
                           {item.note ? (
                             <Text style={styles.inlineNotePreview} numberOfLines={1}>
                               Note: {item.note}
@@ -577,6 +582,7 @@ const styles = StyleSheet.create({
   itemTitleDone: { textDecorationLine: 'line-through', color: colors.textSecondary },
   itemSub: { color: colors.textSecondary, fontSize: 12, marginTop: 2 },
   itemBadges: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 5 },
+  checkedByText: { color: colors.success, fontSize: 11, fontWeight: '600' },
   inlineNotePreview: { color: colors.accent, fontSize: 11, flex: 1 },
   itemControls: { alignItems: 'flex-end', gap: 6 },
   iconBtn: { padding: 4 },

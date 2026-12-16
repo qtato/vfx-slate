@@ -1,0 +1,158 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // =========================================================================
+    // Helper Functions
+    // =========================================================================
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data) || data[field] == null || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    // =========================================================================
+    // Domain Validators
+    // =========================================================================
+
+    function isValidProject(data, projectId) {
+      return data.keys().hasAll([
+          'id', 'ownerUid', 'ownerName', 'ownerEmail',
+          'memberUids', 'members', 'shareCode', 'name', 'scenes', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerUid', 'ownerName', 'ownerEmail',
+          'memberUids', 'members', 'shareCode', 'name', 'scenes', 'updatedAt',
+          'productionCode', 'director', 'vfxSupervisor', 'shootDate',
+          'location', 'notes', 'lastEditedBy'
+        ])
+        && data.id == projectId
+        && isValidString(data.id, 1, 128)
+        && isValidString(data.ownerUid, 1, 128)
+        && isValidString(data.ownerName, 1, 200)
+        && isValidString(data.ownerEmail, 1, 320)
+        && data.memberUids is list
+        && data.memberUids.size() >= 1
+        && data.memberUids.size() <= 200
+        && data.members is map
+        && data.members.size() <= 200
+        && (data.shareCode == null || isValidString(data.shareCode, 1, 64))
+        && isValidString(data.name, 1, 200)
+        && data.scenes is list
+        && data.scenes.size() <= 1000
+        && isValidString(data.updatedAt, 1, 64)
+        && isOptionalString(data, 'productionCode', 100)
+        && isOptionalString(data, 'director', 200)
+        && isOptionalString(data, 'vfxSupervisor', 200)
+        && isOptionalString(data, 'shootDate', 64)
+        && isOptionalString(data, 'location', 200)
+        && isOptionalString(data, 'notes', 10000)
+        && isOptionalString(data, 'lastEditedBy', 200);
+    }
+
+    function isValidShareCode(data, code) {
+      return data.keys().hasAll([
+          'code', 'projectId', 'projectName', 'ownerUid', 'ownerName', 'active', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'code', 'projectId', 'projectName', 'ownerUid', 'ownerName', 'active', 'createdAt'
+        ])
+        && data.code == code
+        && isValidString(data.code, 1, 64)
+        && isValidString(data.projectId, 1, 128)
+        && isValidString(data.projectName, 1, 200)
+        && isValidString(data.ownerUid, 1, 128)
+        && isValidString(data.ownerName, 1, 200)
+        && data.active is bool
+        && isValidString(data.createdAt, 1, 64);
+    }
+
+    // =========================================================================
+    // Project Update Authorization Helpers
+    // =========================================================================
+
+    function isExistingMemberProjectUpdate() {
+      let isOwner = resource.data.ownerUid == request.auth.uid;
+      let preservesCore = request.resource.data.ownerUid == resource.data.ownerUid
+        && request.resource.data.id == resource.data.id;
+      let nonOwnerRestrictions = isOwner || (
+        request.resource.data.shareCode == resource.data.shareCode
+        && resource.data.memberUids.toSet().difference(request.resource.data.memberUids.toSet()).hasOnly([request.auth.uid])
+        && resource.data.members.diff(request.resource.data.members).removedKeys().hasOnly([request.auth.uid])
+      );
+      return request.auth.uid in resource.data.memberUids
+        && preservesCore
+        && nonOwnerRestrictions;
+    }
+
+    function isShareCodeJoinUpdate(projectId) {
+      let code = resource.data.shareCode;
+      let codeRef = /databases/$(database)/documents/shareCodes/$(code);
+      return !(request.auth.uid in resource.data.memberUids)
+        && code is string
+        && exists(codeRef)
+        && get(codeRef).data.active == true
+        && get(codeRef).data.projectId == projectId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberUids', 'members', 'updatedAt'])
+        && request.resource.data.memberUids.hasAll(resource.data.memberUids)
+        && request.resource.data.memberUids.size() == resource.data.memberUids.size() + 1
+        && request.auth.uid in request.resource.data.memberUids
+        && request.resource.data.members.diff(resource.data.members).affectedKeys().hasOnly([request.auth.uid]);
+    }
+
+    // =========================================================================
+    // Collection Rules
+    // =========================================================================
+
+    match /projects/{projectId} {
+      allow read: if isSignedIn()
+        && request.auth.uid in resource.data.memberUids;
+
+      allow create: if isSignedIn()
+        && isValidProject(request.resource.data, projectId)
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.auth.uid in request.resource.data.memberUids;
+
+      allow update: if isSignedIn()
+        && isValidProject(request.resource.data, projectId)
+        && (isExistingMemberProjectUpdate() || isShareCodeJoinUpdate(projectId));
+
+      allow delete: if isSignedIn()
+        && resource.data.ownerUid == request.auth.uid;
+    }
+
+    match /shareCodes/{code} {
+      allow get: if isSignedIn();
+      allow list: if false;
+
+      allow create: if isSignedIn()
+        && isValidShareCode(request.resource.data, code)
+        && request.resource.data.ownerUid == request.auth.uid;
+
+      allow update: if isSignedIn()
+        && isValidShareCode(request.resource.data, code)
+        && resource.data.ownerUid == request.auth.uid
+        && request.resource.data.ownerUid == resource.data.ownerUid
+        && request.resource.data.code == resource.data.code;
+
+      allow delete: if isSignedIn()
+        && resource.data.ownerUid == request.auth.uid;
+    }
+
+    // =========================================================================
+    // Default Deny
+    // =========================================================================
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
