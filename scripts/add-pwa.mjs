@@ -120,10 +120,12 @@ const pwaHeadTags = `
     <style id="native-lock">
       html, body {
         position: fixed;
-        inset: 0;
+        top: 0;
+        left: 0;
+        right: 0;
+        bottom: 0;
         width: 100%;
         height: 100%;
-        height: 100dvh;
         margin: 0;
         padding: 0;
         overflow: hidden;
@@ -133,10 +135,12 @@ const pwaHeadTags = `
       }
       #root {
         position: fixed;
-        inset: 0;
+        top: 0;
+        left: 0;
+        right: 0;
+        bottom: 0;
         width: 100%;
         height: 100%;
-        height: 100dvh;
         display: flex;
         flex-direction: column;
         overflow: hidden;

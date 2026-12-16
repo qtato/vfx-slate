@@ -12,6 +12,7 @@ import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
 import { useVfxStore } from '../context/VfxStoreContext';
 import { useTheme } from '../theme/ThemeContext';
+import { webData } from '../theme/webProps';
 import { VFX_LIST_PRESETS, type VfxListPresetId } from '../data/templates';
 import { getListStats, getProjectStats } from '../utils/exportReport';
 import { Badge } from '../components/Badge';
@@ -23,10 +24,7 @@ import { ThemePickerModal } from '../components/ThemePickerModal';
 import { radii, spacing } from '../theme/colors';
 import type { ListMode, VfxList } from '../types/vfx';
 
-const WEB_TOP_PAD =
-  Platform.OS === 'web'
-    ? ('calc(env(safe-area-inset-top, 0px) + 12px)' as unknown as number)
-    : 12;
+const NATIVE_TOP_PAD = 12;
 
 const LIST_MODE_OPTIONS: Array<{
   id: ListMode;
@@ -153,9 +151,12 @@ export const ChecklistScreen: React.FC = () => {
     setEditingListId(null);
   };
 
+  const containerBg =
+    Platform.OS === 'web' && theme.vibe === 'modern' ? 'transparent' : theme.bg;
+
   if (!activeProject || !stats) {
     return (
-      <View style={[styles.emptyContainer, { backgroundColor: theme.bg }]}>
+      <View style={[styles.emptyContainer, { backgroundColor: containerBg }]}>
         <Ionicons name="checkbox-outline" size={44} color={theme.textMuted} />
         <Text style={[styles.emptyTitle, { color: theme.textPrimary }]}>
           No Project Selected
@@ -168,27 +169,28 @@ export const ChecklistScreen: React.FC = () => {
   }
 
   return (
-    <View style={[styles.container, { backgroundColor: theme.bg }]}>
+    <View style={[styles.container, { backgroundColor: containerBg }]}>
       {/* Top Bar with Dynamic Island Safe-Area */}
       <View
+        {...webData({ safe: 'top', role: 'header' })}
         style={[
           styles.topBar,
           {
             backgroundColor: theme.headerBg,
             borderBottomColor: theme.border,
-            paddingTop: WEB_TOP_PAD,
+            paddingTop: NATIVE_TOP_PAD,
           },
         ]}
       >
         <Pressable onPress={() => setShowProjectPicker(true)} style={styles.projectBtn}>
           <View style={styles.rowCenter}>
             <Text
-              style={[styles.projectTitle, { color: theme.textPrimary }]}
+              style={[styles.projectTitle, { color: theme.headerText }]}
               numberOfLines={1}
             >
               {activeProject.name}
             </Text>
-            <Ionicons name="chevron-down" size={16} color={theme.accent} />
+            <Ionicons name="chevron-down" size={16} color={theme.headerText} />
           </View>
           <View style={styles.rowCenter}>
             <View
@@ -196,11 +198,11 @@ export const ChecklistScreen: React.FC = () => {
                 styles.liveDot,
                 {
                   backgroundColor:
-                    cloudStatus.mode === 'live' ? theme.success : theme.textMuted,
+                    cloudStatus.mode === 'live' ? theme.success : theme.headerSubText,
                 },
               ]}
             />
-            <Text style={[styles.liveText, { color: theme.textSecondary }]}>
+            <Text style={[styles.liveText, { color: theme.headerSubText }]}>
               {cloudStatus.mode === 'live' ? 'LIVE SYNC' : 'OFFLINE'}
               {activeProject.shareCode ? ` • ${activeProject.shareCode}` : ''}
             </Text>
@@ -209,18 +211,21 @@ export const ChecklistScreen: React.FC = () => {
 
         <View style={styles.rowCenter}>
           <Pressable
+            {...webData({ role: 'button' })}
             onPress={() => setShowThemePicker(true)}
             style={[styles.iconPillBtn, { backgroundColor: theme.surfaceElevated }]}
           >
             <Ionicons name="color-palette-outline" size={17} color={theme.accent} />
           </Pressable>
           <Pressable
+            {...webData({ role: 'button' })}
             onPress={() => setShowShare(true)}
-            style={[styles.iconPillBtn, { backgroundColor: theme.accentSoft }]}
+            style={[styles.iconPillBtn, { backgroundColor: theme.surfaceElevated }]}
           >
             <Ionicons name="share-social-outline" size={17} color={theme.accent} />
           </Pressable>
           <Pressable
+            {...webData({ role: 'button' })}
             onPress={openNewList}
             style={[
               styles.addListBtn,
@@ -236,6 +241,7 @@ export const ChecklistScreen: React.FC = () => {
       <ScrollView contentContainerStyle={styles.scrollContent}>
         {/* Progress & Filter Card */}
         <View
+          {...webData({ role: 'card' })}
           style={[
             styles.summaryCard,
             {
@@ -258,6 +264,7 @@ export const ChecklistScreen: React.FC = () => {
             color={stats.percent === 100 ? theme.success : theme.accent}
           />
           <TextInput
+            {...webData({ role: 'input' })}
             style={[
               styles.searchInput,
               {
@@ -338,6 +345,7 @@ export const ChecklistScreen: React.FC = () => {
             return (
               <View
                 key={list.id}
+                {...webData({ role: 'card' })}
                 style={[
                   styles.listCard,
                   {
@@ -586,6 +594,7 @@ export const ChecklistScreen: React.FC = () => {
                     {/* Quick Add Child Item / Option */}
                     <View style={styles.quickAddRow}>
                       <TextInput
+                        {...webData({ role: 'input' })}
                         style={[
                           styles.quickAddInput,
                           {
@@ -608,6 +617,7 @@ export const ChecklistScreen: React.FC = () => {
                         onSubmitEditing={() => handleQuickAdd(list.id)}
                       />
                       <Pressable
+                        {...webData({ role: 'button' })}
                         onPress={() => handleQuickAdd(list.id)}
                         style={[
                           styles.quickAddBtn,

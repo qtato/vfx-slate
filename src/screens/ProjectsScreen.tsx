@@ -3,6 +3,7 @@ import { Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } fr
 import { Ionicons } from '@expo/vector-icons';
 import { useVfxStore } from '../context/VfxStoreContext';
 import { useTheme } from '../theme/ThemeContext';
+import { webData } from '../theme/webProps';
 import { getProjectStats } from '../utils/exportReport';
 import { Badge } from '../components/Badge';
 import { FormModal } from '../components/FormModal';
@@ -69,24 +70,25 @@ export const ProjectsScreen: React.FC<ProjectsScreenProps> = ({ onOpenChecklist 
     onOpenChecklist();
   };
 
+  const containerBg =
+    Platform.OS === 'web' && theme.vibe === 'modern' ? 'transparent' : theme.bg;
+
   return (
-    <View style={[styles.container, { backgroundColor: theme.bg }]}>
+    <View style={[styles.container, { backgroundColor: containerBg }]}>
       <View
+        {...webData({ safe: 'top', role: 'header' })}
         style={[
           styles.header,
           {
             backgroundColor: theme.headerBg,
             borderBottomColor: theme.border,
-            paddingTop:
-              Platform.OS === 'web'
-                ? ('calc(env(safe-area-inset-top, 0px) + 12px)' as unknown as number)
-                : 12,
+            paddingTop: 12,
           },
         ]}
       >
         <View style={{ flex: 1 }}>
-          <Text style={[styles.brandTitle, { color: theme.accent }]}>VFX SLATE</Text>
-          <Text style={[styles.brandSub, { color: theme.textSecondary }]} numberOfLines={1}>
+          <Text style={[styles.brandTitle, { color: theme.headerText }]}>VFX SLATE</Text>
+          <Text style={[styles.brandSub, { color: theme.headerSubText }]} numberOfLines={1}>
             {user ? `${user.displayName} (${user.email})` : 'Custom VFX Checklists'}
           </Text>
         </View>
@@ -135,11 +137,19 @@ export const ProjectsScreen: React.FC<ProjectsScreenProps> = ({ onOpenChecklist 
           return (
             <Pressable
               key={proj.id}
+              {...webData({ role: 'card' })}
               onPress={() => {
                 selectProject(proj.id);
                 onOpenChecklist();
               }}
-              style={[styles.projectCard, isCurrent && styles.projectCardActive]}
+              style={[
+                styles.projectCard,
+                {
+                  backgroundColor: theme.surface,
+                  borderColor: isCurrent ? theme.accent : theme.border,
+                  borderRadius: theme.cardRadius,
+                },
+              ]}
             >
               <View style={styles.rowBetween}>
                 <Text style={styles.projectTitle}>{proj.name}</Text>

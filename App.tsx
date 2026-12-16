@@ -4,6 +4,7 @@ import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { ThemeProvider, useTheme } from './src/theme/ThemeContext';
+import { webData } from './src/theme/webProps';
 import { VfxStoreProvider, useVfxStore } from './src/context/VfxStoreContext';
 import { ChecklistScreen } from './src/screens/ChecklistScreen';
 import { ProjectsScreen } from './src/screens/ProjectsScreen';
@@ -25,7 +26,10 @@ const MainShell: React.FC = () => {
         style={[
           styles.appFrame,
           {
-            backgroundColor: theme.bg,
+            backgroundColor:
+              Platform.OS === 'web' && theme.vibe === 'modern'
+                ? 'transparent'
+                : theme.bg,
             borderColor: theme.border,
           },
         ]}
@@ -38,15 +42,13 @@ const MainShell: React.FC = () => {
           {activeTab === 'account' && <SyncExportScreen />}
         </View>
         <View
+          {...webData({ safe: 'bottom', role: 'tabbar' })}
           style={[
             styles.tabBar,
             {
               backgroundColor: theme.tabBarBg,
               borderTopColor: theme.border,
-              paddingBottom:
-                Platform.OS === 'web'
-                  ? ('calc(env(safe-area-inset-bottom, 0px) + 8px)' as unknown as number)
-                  : 8,
+              paddingBottom: 10,
             },
           ]}
         >
@@ -103,7 +105,12 @@ const MainShell: React.FC = () => {
 
   if (Platform.OS === 'web') {
     return (
-      <View style={[styles.webRoot, { backgroundColor: theme.bg }]}>{content}</View>
+      <View
+        {...webData({ role: 'canvas' })}
+        style={[styles.webRoot, { backgroundColor: theme.bg }]}
+      >
+        {content}
+      </View>
     );
   }
 

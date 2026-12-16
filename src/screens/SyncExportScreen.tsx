@@ -12,6 +12,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useVfxStore } from '../context/VfxStoreContext';
 import { useTheme } from '../theme/ThemeContext';
+import { webData } from '../theme/webProps';
 import { ThemePickerModal } from '../components/ThemePickerModal';
 import {
   exportCsvFile,
@@ -91,22 +92,23 @@ export const SyncExportScreen: React.FC = () => {
     }
   };
 
+  const containerBg =
+    Platform.OS === 'web' && theme.vibe === 'modern' ? 'transparent' : theme.bg;
+
   return (
-    <View style={[styles.container, { backgroundColor: theme.bg }]}>
+    <View style={[styles.container, { backgroundColor: containerBg }]}>
       <View
+        {...webData({ safe: 'top', role: 'header' })}
         style={[
           styles.header,
           {
             backgroundColor: theme.headerBg,
             borderBottomColor: theme.border,
-            paddingTop:
-              Platform.OS === 'web'
-                ? ('calc(env(safe-area-inset-top, 0px) + 12px)' as unknown as number)
-                : 12,
+            paddingTop: 12,
           },
         ]}
       >
-        <Text style={[styles.headerTitle, { color: theme.textPrimary }]}>
+        <Text style={[styles.headerTitle, { color: theme.headerText }]}>
           Account, Vibe & Export
         </Text>
         <Badge
@@ -131,6 +133,7 @@ export const SyncExportScreen: React.FC = () => {
       <ScrollView contentContainerStyle={styles.scrollContent}>
         {/* UI Vibe & Colors */}
         <View
+          {...webData({ role: 'card' })}
           style={[
             styles.card,
             {

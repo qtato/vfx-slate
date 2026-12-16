@@ -1,6 +1,7 @@
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useTheme } from '../theme/ThemeContext';
+import { webData } from '../theme/webProps';
 import { radii } from '../theme/colors';
 
 interface ProgressBarProps {
@@ -24,6 +25,7 @@ export const ProgressBar: React.FC<ProgressBarProps> = ({
       ]}
     >
       <View
+        {...webData({ role: 'progress-fill' })}
         style={[
           styles.fill,
           { width: `${clamped}%`, backgroundColor: color || theme.accent },
