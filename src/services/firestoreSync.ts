@@ -13,6 +13,7 @@ import {
   arrayRemove,
 } from 'firebase/firestore';
 import { getFirebaseDb } from './firebase';
+import { normalizeProject } from '../data/templates';
 import type { Project, ProjectMember, UserProfile } from '../types/vfx';
 
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -41,24 +42,28 @@ function stripUndefined<T>(value: T): T {
   return value;
 }
 
-export function sanitizeProjectForFirestore(project: Project): Project {
-  const cloned: Project = {
-    ...project,
-    scenes: project.scenes.map((sc) => ({
-      ...sc,
-      shots: sc.shots.map((sh) => ({
-        ...sh,
-        media: sh.media.map((m) => ({
-          ...m,
-          uri:
-            m.uri.startsWith('data:') && m.uri.length > 40000
-              ? ''
-              : m.uri,
-        })),
-      })),
-    })),
+export function sanitizeProjectForFirestore(project: Project): Record<string, unknown> {
+  // Store `project.lists` under Firestore's `scenes` key to match published firestore.rules.
+  const payload: Record<string, unknown> = {
+    id: project.id,
+    ownerUid: project.ownerUid,
+    ownerName: project.ownerName,
+    ownerEmail: project.ownerEmail,
+    memberUids: project.memberUids,
+    members: project.members,
+    shareCode: project.shareCode ?? null,
+    name: project.name,
+    scenes: project.lists,
+    updatedAt: project.updatedAt,
+    notes: project.notes || '',
+    lastEditedBy: project.lastEditedBy,
+    productionCode: project.productionCode,
+    director: project.director,
+    vfxSupervisor: project.vfxSupervisor,
+    shootDate: project.shootDate,
+    location: project.location,
   };
-  return stripUndefined(cloned);
+  return stripUndefined(payload);
 }
 
 export function subscribeToUserProjects(
@@ -79,9 +84,9 @@ export function subscribeToUserProjects(
     (snapshot) => {
       const list: Project[] = [];
       snapshot.forEach((docSnap) => {
-        const data = docSnap.data() as Project;
-        if (data && !data.deleted) {
-          list.push(data);
+        const raw = docSnap.data();
+        if (raw && !(raw as { deleted?: boolean }).deleted) {
+          list.push(normalizeProject(raw));
         }
       });
       list.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
@@ -119,7 +124,7 @@ export async function upsertCloudProject(
     new Set([...(project.memberUids || []), ownerUid, user.uid])
   );
 
-  const enriched: Project = sanitizeProjectForFirestore({
+  const enriched = sanitizeProjectForFirestore({
     ...project,
     ownerUid,
     ownerName: project.ownerName || user.displayName,

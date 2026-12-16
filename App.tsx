@@ -4,46 +4,41 @@ import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { VfxStoreProvider, useVfxStore } from './src/context/VfxStoreContext';
+import { ChecklistScreen } from './src/screens/ChecklistScreen';
 import { ProjectsScreen } from './src/screens/ProjectsScreen';
-import { ActiveShotScreen } from './src/screens/ActiveShotScreen';
-import { ShotDataScreen } from './src/screens/ShotDataScreen';
 import { SyncExportScreen } from './src/screens/SyncExportScreen';
-import { getShotStats } from './src/utils/exportReport';
+import { getProjectStats } from './src/utils/exportReport';
 import { colors } from './src/theme/colors';
 
-type TabKey = 'projects' | 'onset' | 'data' | 'sync';
+type TabKey = 'checklist' | 'projects' | 'account';
 
 const MainShell: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<TabKey>('onset');
-  const { activeShot } = useVfxStore();
-
-  const criticalRemaining = activeShot ? getShotStats(activeShot).criticalRemaining : 0;
+  const [activeTab, setActiveTab] = useState<TabKey>('checklist');
+  const { activeProject } = useVfxStore();
+  const remaining = activeProject ? getProjectStats(activeProject).remainingItems : 0;
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
       <StatusBar style="light" />
       <View style={styles.appFrame}>
         <View style={styles.screenArea}>
+          {activeTab === 'checklist' && <ChecklistScreen />}
           {activeTab === 'projects' && (
-            <ProjectsScreen onOpenShot={() => setActiveTab('onset')} />
+            <ProjectsScreen onOpenChecklist={() => setActiveTab('checklist')} />
           )}
-          {activeTab === 'onset' && <ActiveShotScreen />}
-          {activeTab === 'data' && <ShotDataScreen />}
-          {activeTab === 'sync' && <SyncExportScreen />}
+          {activeTab === 'account' && <SyncExportScreen />}
         </View>
-
         <View style={styles.tabBar}>
           {(
             [
-              { key: 'projects', label: 'Projects', icon: 'folder-open-outline' },
               {
-                key: 'onset',
-                label: 'On-Set',
+                key: 'checklist',
+                label: 'Checklist',
                 icon: 'checkbox-outline',
-                badge: criticalRemaining,
+                badge: remaining,
               },
-              { key: 'data', label: 'Data & Media', icon: 'camera-outline' },
-              { key: 'sync', label: 'Sync & Export', icon: 'cloud-upload-outline' },
+              { key: 'projects', label: 'Projects', icon: 'folder-open-outline' },
+              { key: 'account', label: 'Account & Export', icon: 'person-circle-outline' },
             ] as const
           ).map((tab) => {
             const active = activeTab === tab.key;
@@ -105,9 +100,7 @@ const styles = StyleSheet.create({
     borderRightWidth: Platform.OS === 'web' ? 1 : 0,
     borderColor: colors.border,
   },
-  screenArea: {
-    flex: 1,
-  },
+  screenArea: { flex: 1 },
   tabBar: {
     flexDirection: 'row',
     backgroundColor: colors.surface,
@@ -116,20 +109,13 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     paddingHorizontal: 4,
   },
-  tabItem: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 3,
-  },
-  iconWrap: {
-    position: 'relative',
-  },
+  tabItem: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 3 },
+  iconWrap: { position: 'relative' },
   badgeDot: {
     position: 'absolute',
     top: -4,
     right: -10,
-    backgroundColor: colors.danger,
+    backgroundColor: colors.accent,
     borderRadius: 999,
     minWidth: 16,
     height: 16,
@@ -137,18 +123,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 4,
   },
-  badgeDotText: {
-    color: '#FFFFFF',
-    fontSize: 9,
-    fontWeight: '800',
-  },
-  tabLabel: {
-    color: colors.textMuted,
-    fontSize: 11,
-    fontWeight: '600',
-  },
-  tabLabelActive: {
-    color: colors.accent,
-    fontWeight: '700',
-  },
+  badgeDotText: { color: '#0B0E14', fontSize: 9, fontWeight: '800' },
+  tabLabel: { color: colors.textMuted, fontSize: 11, fontWeight: '600' },
+  tabLabelActive: { color: colors.accent, fontWeight: '700' },
 });

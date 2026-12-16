@@ -1,97 +1,38 @@
-export type ChecklistCategory =
-  | 'lighting'
-  | 'plates'
-  | 'subject_ref'
-  | 'capture_3dgs'
-  | 'post_handoff';
-
-export type ShotStatus = 'prep' | 'shooting' | 'wrapped';
-
-export type ShotTemplateType =
-  | 'full_vfx_3dgs'
-  | 'capture_3dgs_asset'
-  | 'standard_vfx_plate'
-  | 'clean_plate_paint';
-
-export type MediaTag =
-  | 'Slate'
-  | 'Chrome/Gray Ball'
-  | 'Color Chart'
-  | 'HDRI Ref'
-  | 'Subject Angles'
-  | '3DGS Sweep'
-  | 'Set Layout'
-  | 'Other';
-
-export interface ChecklistItem {
+export interface ChecklistComment {
   id: string;
-  category: ChecklistCategory;
-  title: string;
-  subtitle: string;
-  checked: boolean;
-  critical: boolean;
-  notApplicable: boolean;
-  checkedAt?: string;
-  checkedBy?: string;
-  note: string;
-  custom?: boolean;
-}
-
-export interface CameraData {
-  cameraBody: string;
-  sensorMode: string;
-  lensModel: string;
-  focalLengthMm: string;
-  tStop: string;
-  shutterAngle: string;
-  fps: string;
-  iso: string;
-  whiteBalanceK: string;
-  ndFilter: string;
-  focusDistance: string;
-  cameraHeight: string;
-  tiltDegrees: string;
-  rollDegrees: string;
-  distanceToSubject: string;
-  rigType: string;
-  lutApplied: string;
-}
-
-export interface MediaReference {
-  id: string;
-  uri: string;
-  mediaType: 'image' | 'video';
-  tag: MediaTag;
-  caption: string;
+  author: string;
+  text: string;
   createdAt: string;
 }
 
-export interface Shot {
+export interface SubTask {
   id: string;
-  shotCode: string;
-  description: string;
-  vfxTags: string[];
-  status: ShotStatus;
-  slateNumber: string;
-  takesCount: number;
-  templateType: ShotTemplateType;
-  cameraData: CameraData;
-  checklist: ChecklistItem[];
-  media: MediaReference[];
-  notes: string;
-  postNotes: string;
-  updatedAt: string;
+  title: string;
+  done: boolean;
+  description?: string;
+  checkedBy?: string;
 }
 
-export interface Scene {
+export interface ChecklistTask {
   id: string;
-  sceneNumber: string;
   title: string;
-  intExt: 'INT' | 'EXT' | 'INT/EXT';
-  timeOfDay: 'DAY' | 'NIGHT' | 'DUSK' | 'DAWN';
-  location: string;
-  notes: string;
-  shots: Shot[];
+  description: string;
+  done: boolean;
+  important?: boolean;
+  checkedBy?: string;
+  checkedAt?: string;
+  comments: ChecklistComment[];
+  children: SubTask[];
+  createdAt: string;
+}
+
+export interface VfxList {
+  id: string;
+  title: string;
+  description: string;
+  collapsed?: boolean;
+  items: ChecklistTask[];
+  createdAt: string;
 }
 
 export interface UserProfile {
@@ -119,13 +60,8 @@ export interface CloudSyncStatus {
 export interface Project {
   id: string;
   name: string;
-  productionCode: string;
-  director: string;
-  vfxSupervisor: string;
-  shootDate: string;
-  location: string;
   notes: string;
-  scenes: Scene[];
+  lists: VfxList[];
   updatedAt: string;
   deleted?: boolean;
   ownerUid?: string;
@@ -135,18 +71,9 @@ export interface Project {
   members?: Record<string, ProjectMember>;
   shareCode?: string | null;
   lastEditedBy?: { uid: string; name: string; email: string };
-}
-
-export interface SyncConfig {
-  supabaseUrl: string;
-  supabaseAnonKey: string;
-  workspaceCode: string;
-  autoSync: boolean;
-}
-
-export interface SyncStatus {
-  lastSyncedAt: string | null;
-  pendingChanges: boolean;
-  state: 'idle' | 'syncing' | 'error' | 'synced';
-  message: string;
+  productionCode?: string;
+  director?: string;
+  vfxSupervisor?: string;
+  shootDate?: string;
+  location?: string;
 }

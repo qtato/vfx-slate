@@ -2,58 +2,45 @@ import { Platform } from 'react-native';
 import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import * as Print from 'expo-print';
-import { CATEGORY_META, CATEGORY_ORDER } from '../theme/colors';
-import type { Project, Shot } from '../types/vfx';
+import { normalizeProject } from '../data/templates';
+import type { Project, VfxList } from '../types/vfx';
 
-export interface ShotStats {
+export interface ListStats {
   total: number;
-  completed: number;
-  remaining: number;
-  criticalTotal: number;
-  criticalRemaining: number;
+  done: number;
   percent: number;
 }
 
-export function getShotStats(shot: Shot): ShotStats {
-  const activeItems = shot.checklist.filter((c) => !c.notApplicable);
-  const total = activeItems.length;
-  const completed = activeItems.filter((c) => c.checked).length;
-  const remaining = total - completed;
-  const criticalItems = activeItems.filter((c) => c.critical);
-  const criticalTotal = criticalItems.length;
-  const criticalRemaining = criticalItems.filter((c) => !c.checked).length;
-  const percent = total === 0 ? 100 : Math.round((completed / total) * 100);
-  return { total, completed, remaining, criticalTotal, criticalRemaining, percent };
+export interface ProjectStats {
+  listCount: number;
+  totalItems: number;
+  doneItems: number;
+  remainingItems: number;
+  percent: number;
 }
 
-export function getProjectStats(project: Project): ShotStats & { shotCount: number } {
-  let total = 0;
-  let completed = 0;
-  let criticalTotal = 0;
-  let criticalRemaining = 0;
-  let shotCount = 0;
+export function getListStats(list: VfxList): ListStats {
+  const total = list.items.length;
+  const done = list.items.filter((i) => i.done).length;
+  const percent = total === 0 ? 100 : Math.round((done / total) * 100);
+  return { total, done, percent };
+}
 
-  project.scenes.forEach((sc) => {
-    sc.shots.forEach((sh) => {
-      shotCount += 1;
-      const st = getShotStats(sh);
-      total += st.total;
-      completed += st.completed;
-      criticalTotal += st.criticalTotal;
-      criticalRemaining += st.criticalRemaining;
-    });
+export function getProjectStats(project: Project): ProjectStats {
+  let totalItems = 0;
+  let doneItems = 0;
+  project.lists.forEach((l) => {
+    totalItems += l.items.length;
+    doneItems += l.items.filter((i) => i.done).length;
   });
-
-  const remaining = total - completed;
-  const percent = total === 0 ? 100 : Math.round((completed / total) * 100);
+  const remainingItems = totalItems - doneItems;
+  const percent = totalItems === 0 ? 100 : Math.round((doneItems / totalItems) * 100);
   return {
-    total,
-    completed,
-    remaining,
-    criticalTotal,
-    criticalRemaining,
+    listCount: project.lists.length,
+    totalItems,
+    doneItems,
+    remainingItems,
     percent,
-    shotCount,
   };
 }
 
@@ -65,83 +52,40 @@ function csvEscape(value: string | number | undefined | null): string {
   return str;
 }
 
-function hasCheckedMatch(shot: Shot, needle: string): string {
-  const item = shot.checklist.find((c) =>
-    c.title.toLowerCase().includes(needle.toLowerCase())
-  );
-  if (!item) return 'N/A';
-  if (item.notApplicable) return 'N/A';
-  return item.checked ? 'DONE' : 'MISSING';
-}
-
 export function generateProjectCsv(project: Project): string {
   const headers = [
     'Project',
-    'Scene',
-    'Shot',
+    'List',
+    'Item',
     'Status',
-    'Slate',
-    'Takes',
-    'VFX Tags',
-    'Camera',
-    'Sensor',
-    'Lens',
-    'Focal(mm)',
-    'T-Stop',
-    'Shutter',
-    'FPS',
-    'ISO',
-    'WB(K)',
-    'Focus Dist',
-    'Height',
-    'Tilt',
-    'Rig',
-    'Checklist %',
-    'Critical Missing',
-    'HDRI Done',
-    '3DGS Done',
-    'Subject Angles Done',
-    'Clean Plate Done',
-    'On-Set Notes',
-    'Post-Prod Notes',
+    'Checked By',
+    'Important',
+    'Description',
+    'Sub-Items',
+    'Comments',
   ];
 
   const rows: string[] = [headers.map(csvEscape).join(',')];
 
-  project.scenes.forEach((scene) => {
-    scene.shots.forEach((shot) => {
-      const stats = getShotStats(shot);
-      const cam = shot.cameraData;
+  project.lists.forEach((list) => {
+    list.items.forEach((item) => {
+      const subs = item.children
+        .map((c) => `${c.done ? '[x]' : '[ ]'} ${c.title}`)
+        .join(' | ');
+      const cmts = item.comments
+        .map((c) => `${c.author}: ${c.text}`)
+        .join(' | ');
       rows.push(
         [
           project.name,
-          `${scene.sceneNumber} (${scene.title})`,
-          shot.shotCode,
-          shot.status.toUpperCase(),
-          shot.slateNumber,
-          shot.takesCount,
-          shot.vfxTags.join(' | '),
-          cam.cameraBody,
-          cam.sensorMode,
-          cam.lensModel,
-          cam.focalLengthMm,
-          cam.tStop,
-          cam.shutterAngle,
-          cam.fps,
-          cam.iso,
-          cam.whiteBalanceK,
-          cam.focusDistance,
-          cam.cameraHeight,
-          cam.tiltDegrees,
-          cam.rigType,
-          `${stats.percent}%`,
-          stats.criticalRemaining,
-          hasCheckedMatch(shot, 'hdri'),
-          hasCheckedMatch(shot, '3dgs'),
-          hasCheckedMatch(shot, 'all-angle'),
-          hasCheckedMatch(shot, 'clean plate'),
-          shot.notes,
-          shot.postNotes,
+          list.title,
+          item.title,
+          item.done ? 'DONE' : 'TO DO',
+          item.checkedBy || '',
+          item.important ? 'YES' : 'NO',
+          item.description,
+          subs,
+          cmts,
         ]
           .map(csvEscape)
           .join(',')
@@ -161,92 +105,68 @@ function escapeHtml(text: string): string {
 }
 
 export function generateProjectHtmlReport(project: Project): string {
-  const pStats = getProjectStats(project);
+  const stats = getProjectStats(project);
 
-  const scenesHtml = project.scenes
-    .map((scene) => {
-      const shotsHtml = scene.shots
-        .map((shot) => {
-          const stats = getShotStats(shot);
-          const cam = shot.cameraData;
-          const categoriesHtml = CATEGORY_ORDER.map((cat) => {
-            const items = shot.checklist.filter((c) => c.category === cat);
-            if (items.length === 0) return '';
-            const rows = items
-              .map((item) => {
-                const statusBadge = item.notApplicable
-                  ? '<span class="badge na">N/A</span>'
-                  : item.checked
-                  ? '<span class="badge ok">DONE</span>'
-                  : item.critical
-                  ? '<span class="badge crit">CRITICAL MISSING</span>'
-                  : '<span class="badge warn">PENDING</span>';
-                return `<tr>
-                  <td>${statusBadge}</td>
-                  <td><strong>${escapeHtml(item.title)}</strong>${
-                    item.note ? `<div class="note">${escapeHtml(item.note)}</div>` : ''
-                  }</td>
-                </tr>`;
-              })
-              .join('');
+  const listsHtml = project.lists
+    .map((list) => {
+      const lStats = getListStats(list);
+      const itemsHtml = list.items
+        .map((item) => {
+          const subsHtml =
+            item.children.length > 0
+              ? `<ul class="subs">${item.children
+                  .map(
+                    (s) =>
+                      `<li>${s.done ? '☑' : '☐'} ${escapeHtml(s.title)}</li>`
+                  )
+                  .join('')}</ul>`
+              : '';
+          const cmtsHtml =
+            item.comments.length > 0
+              ? `<div class="comments">${item.comments
+                  .map(
+                    (c) =>
+                      `<div class="comment"><b>${escapeHtml(c.author)}:</b> ${escapeHtml(
+                        c.text
+                      )}</div>`
+                  )
+                  .join('')}</div>`
+              : '';
 
-            return `<div class="cat-block">
-              <div class="cat-title">${escapeHtml(CATEGORY_META[cat].label)}</div>
-              <table>${rows}</table>
-            </div>`;
-          }).join('');
-
-          return `<div class="shot-card">
-            <div class="shot-header">
-              <div>
-                <strong>${escapeHtml(shot.shotCode)}</strong> — Slate ${escapeHtml(
-            shot.slateNumber || '—'
-          )} (${shot.takesCount} takes)
-                <div class="muted">${escapeHtml(shot.description)}</div>
-              </div>
-              <div class="shot-meta">
-                <span class="badge">${shot.status.toUpperCase()}</span>
-                <span class="badge">${stats.percent}%</span>
-              </div>
+          return `<div class="item-row">
+            <div class="item-head">
+              <span class="badge ${item.done ? 'ok' : 'todo'}">${
+            item.done ? 'DONE' : 'TO DO'
+          }</span>
+              <strong>${escapeHtml(item.title)}</strong>
+              ${item.important ? '<span class="badge imp">IMPORTANT</span>' : ''}
+              ${
+                item.checkedBy
+                  ? `<span class="muted">✓ ${escapeHtml(item.checkedBy)}</span>`
+                  : ''
+              }
             </div>
-            <div class="cam-grid">
-              <div><b>Camera:</b> ${escapeHtml(cam.cameraBody || '—')} (${escapeHtml(
-            cam.sensorMode || '—'
-          )})</div>
-              <div><b>Lens:</b> ${escapeHtml(cam.lensModel || '—')} @ ${escapeHtml(
-            cam.focalLengthMm || '—'
-          )}mm ${escapeHtml(cam.tStop || '')}</div>
-              <div><b>Exposure:</b> ${escapeHtml(cam.fps || '—')}fps • ${escapeHtml(
-            cam.shutterAngle || '—'
-          )} • ISO ${escapeHtml(cam.iso || '—')} • ${escapeHtml(cam.whiteBalanceK || '—')}K</div>
-              <div><b>Position:</b> H: ${escapeHtml(cam.cameraHeight || '—')} • Tilt: ${escapeHtml(
-            cam.tiltDegrees || '—'
-          )} • Focus: ${escapeHtml(cam.focusDistance || '—')} • Rig: ${escapeHtml(
-            cam.rigType || '—'
-          )}</div>
-            </div>
-            ${categoriesHtml}
             ${
-              shot.notes || shot.postNotes
-                ? `<div class="notes-box">
-                    ${shot.notes ? `<div><b>On-Set Notes:</b> ${escapeHtml(shot.notes)}</div>` : ''}
-                    ${
-                      shot.postNotes
-                        ? `<div><b>Post-Prod Turnover Notes:</b> ${escapeHtml(shot.postNotes)}</div>`
-                        : ''
-                    }
-                  </div>`
+              item.description
+                ? `<div class="desc">${escapeHtml(item.description)}</div>`
                 : ''
             }
+            ${subsHtml}
+            ${cmtsHtml}
           </div>`;
         })
         .join('');
 
-      return `<section class="scene-section">
-        <h2>Scene ${escapeHtml(scene.sceneNumber)} — ${escapeHtml(scene.title)} (${
-        scene.intExt
-      } / ${scene.timeOfDay})</h2>
-        ${shotsHtml}
+      return `<section class="list-section">
+        <h2>${escapeHtml(list.title)} <span class="muted">(${lStats.done}/${
+        lStats.total
+      })</span></h2>
+        ${
+          list.description
+            ? `<div class="list-desc">${escapeHtml(list.description)}</div>`
+            : ''
+        }
+        ${itemsHtml || '<div class="muted">No items in this list.</div>'}
       </section>`;
     })
     .join('');
@@ -255,48 +175,37 @@ export function generateProjectHtmlReport(project: Project): string {
 <html>
 <head>
   <meta charset="utf-8" />
-  <title>VFX Turnover Report - ${escapeHtml(project.name)}</title>
+  <title>VFX Checklist - ${escapeHtml(project.name)}</title>
   <style>
     body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #111827; margin: 24px; font-size: 12px; }
     .header { background: #0B0E14; color: #F4F7FB; padding: 18px 20px; border-radius: 8px; margin-bottom: 18px; }
     .header h1 { margin: 0 0 6px 0; font-size: 20px; color: #F5A623; }
-    .kpis { display: flex; gap: 16px; margin-top: 10px; font-size: 12px; }
-    .scene-section { margin-bottom: 22px; }
-    .scene-section h2 { border-bottom: 2px solid #1E293B; padding-bottom: 4px; font-size: 15px; }
-    .shot-card { border: 1px solid #CBD5E1; border-radius: 8px; padding: 12px; margin-bottom: 14px; page-break-inside: avoid; }
-    .shot-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 8px; }
-    .cam-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; background: #F8FAFC; padding: 8px; border-radius: 6px; margin-bottom: 10px; }
-    .cat-block { margin-top: 8px; }
-    .cat-title { font-weight: 700; font-size: 11px; text-transform: uppercase; color: #475569; margin-bottom: 4px; }
-    table { width: 100%; border-collapse: collapse; }
-    td { padding: 3px 6px; border-bottom: 1px solid #E2E8F0; vertical-align: top; }
-    td:first-child { width: 130px; }
-    .badge { display: inline-block; padding: 2px 6px; border-radius: 4px; font-size: 10px; font-weight: 700; background: #E2E8F0; }
+    .list-section { margin-bottom: 20px; border: 1px solid #CBD5E1; border-radius: 8px; padding: 14px; }
+    .list-section h2 { margin: 0 0 6px 0; font-size: 15px; border-bottom: 1px solid #E2E8F0; padding-bottom: 6px; }
+    .list-desc { color: #475569; margin-bottom: 10px; }
+    .item-row { padding: 8px 0; border-bottom: 1px solid #F1F5F9; }
+    .item-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .desc { color: #334155; margin-top: 4px; margin-left: 6px; }
+    .subs { margin: 6px 0 0 18px; padding: 0; list-style: none; color: #334155; }
+    .comments { margin-top: 6px; background: #FFFBEB; border-left: 3px solid #F59E0B; padding: 6px 8px; }
+    .comment { margin: 2px 0; }
+    .badge { display: inline-block; padding: 2px 6px; border-radius: 4px; font-size: 10px; font-weight: 700; }
     .badge.ok { background: #DCFCE7; color: #166534; }
-    .badge.crit { background: #FEE2E2; color: #991B1B; }
-    .badge.warn { background: #FEF3C7; color: #92400E; }
-    .badge.na { background: #F1F5F9; color: #64748B; }
-    .note { color: #475569; font-style: italic; margin-top: 2px; }
-    .notes-box { margin-top: 10px; background: #FFFBEB; border-left: 3px solid #F59E0B; padding: 8px; }
-    .muted { color: #64748B; }
+    .badge.todo { background: #FEF3C7; color: #92400E; }
+    .badge.imp { background: #FEE2E2; color: #991B1B; }
+    .muted { color: #64748B; font-weight: normal; }
   </style>
 </head>
 <body>
   <div class="header">
-    <h1>VFX SLATE — TURNOVER REPORT</h1>
-    <div><strong>${escapeHtml(project.name)}</strong> • Code: ${escapeHtml(
-    project.productionCode || '—'
-  )} • Date: ${escapeHtml(project.shootDate || '—')}</div>
-    <div>Director: ${escapeHtml(project.director || '—')} • VFX Sup: ${escapeHtml(
-    project.vfxSupervisor || '—'
-  )} • Location: ${escapeHtml(project.location || '—')}</div>
-    <div class="kpis">
-      <span>Shots: <b>${pStats.shotCount}</b></span>
-      <span>Checklist Completion: <b>${pStats.percent}%</b></span>
-      <span>Critical Missing: <b>${pStats.criticalRemaining}</b></span>
-    </div>
+    <h1>VFX CHECKLIST REPORT</h1>
+    <div><strong>${escapeHtml(project.name)}</strong></div>
+    ${project.notes ? `<div>${escapeHtml(project.notes)}</div>` : ''}
+    <div style="margin-top:8px;">Lists: <b>${stats.listCount}</b> • Completed: <b>${
+    stats.doneItems
+  }/${stats.totalItems} (${stats.percent}%)</b></div>
   </div>
-  ${scenesHtml}
+  ${listsHtml}
 </body>
 </html>`;
 }
@@ -314,12 +223,12 @@ function triggerWebDownload(filename: string, content: string, mimeType: string)
 }
 
 function sanitizeFilename(name: string): string {
-  return name.replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || 'vfx_slate';
+  return name.replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || 'vfx_checklist';
 }
 
 export async function exportCsvFile(project: Project): Promise<void> {
   const csv = generateProjectCsv(project);
-  const filename = `${sanitizeFilename(project.name)}_vfx_turnover.csv`;
+  const filename = `${sanitizeFilename(project.name)}_checklist.csv`;
 
   if (Platform.OS === 'web') {
     triggerWebDownload(filename, csv, 'text/csv;charset=utf-8;');
@@ -330,7 +239,7 @@ export async function exportCsvFile(project: Project): Promise<void> {
   file.write(csv);
   await Sharing.shareAsync(file.uri, {
     mimeType: 'text/csv',
-    dialogTitle: 'Export VFX Turnover CSV',
+    dialogTitle: 'Export VFX Checklist CSV',
   });
 }
 
@@ -371,7 +280,7 @@ export async function exportPdfReport(project: Project): Promise<void> {
   const { uri } = await Print.printToFileAsync({ html });
   await Sharing.shareAsync(uri, {
     mimeType: 'application/pdf',
-    dialogTitle: 'Export VFX Turnover PDF',
+    dialogTitle: 'Export VFX Checklist PDF',
   });
 }
 
@@ -381,7 +290,7 @@ export function validateImportedJson(rawText: string): Project[] {
     ? parsed
     : Array.isArray(parsed?.projects)
     ? parsed.projects
-    : parsed?.id && Array.isArray(parsed?.scenes)
+    : parsed?.id
     ? [parsed]
     : null;
 
@@ -389,5 +298,5 @@ export function validateImportedJson(rawText: string): Project[] {
     throw new Error('JSON must contain a Project or { projects: [...] } array.');
   }
 
-  return list as Project[];
+  return list.map(normalizeProject);
 }
