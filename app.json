@@ -21,6 +21,9 @@
       "bundler": "metro",
       "favicon": "./assets/favicon.png"
     },
+    "experiments": {
+      "baseUrl": "/vfx-slate"
+    },
     "plugins": [
       "expo-sharing",
       [

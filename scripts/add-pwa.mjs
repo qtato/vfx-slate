@@ -8,19 +8,20 @@ fs.copyFileSync(path.join(assetsDir, 'pwa-icon-192.png'), path.join(distDir, 'ic
 fs.copyFileSync(path.join(assetsDir, 'pwa-icon-512.png'), path.join(distDir, 'icon-512.png'));
 fs.copyFileSync(path.join(assetsDir, 'pwa-icon-512.png'), path.join(distDir, 'apple-touch-icon.png'));
 
+const BASE = '/vfx-slate';
 const manifest = {
   name: 'VFX Slate — On-Set VFX Checklist',
   short_name: 'VFX Slate',
   description: 'On-set VFX supervision, HDRI, subject angles, and 3DGS capture checklist.',
-  start_url: '/',
-  scope: '/',
+  start_url: `${BASE}/`,
+  scope: `${BASE}/`,
   display: 'standalone',
   orientation: 'portrait',
   background_color: '#0B0E14',
   theme_color: '#0B0E14',
   icons: [
-    { src: '/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any maskable' },
-    { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' },
+    { src: `${BASE}/icon-192.png`, sizes: '192x192', type: 'image/png', purpose: 'any maskable' },
+    { src: `${BASE}/icon-512.png`, sizes: '512x512', type: 'image/png', purpose: 'any maskable' },
   ],
 };
 
@@ -33,14 +34,14 @@ function walk(dir) {
     if (entry.isDirectory()) {
       out.push(...walk(full));
     } else {
-      const rel = '/' + path.relative(distDir, full).replace(/\\/g, '/');
-      if (rel !== '/sw.js') out.push(rel);
+      const rel = BASE + '/' + path.relative(distDir, full).replace(/\\/g, '/');
+      if (rel !== `${BASE}/sw.js` && rel !== `${BASE}/.nojekyll`) out.push(rel);
     }
   }
   return out;
 }
 
-const precacheUrls = Array.from(new Set(['/', ...walk(distDir)]));
+const precacheUrls = Array.from(new Set([`${BASE}/`, ...walk(distDir)]));
 const cacheName = `vfx-slate-v${Date.now()}`;
 
 const swCode = `const CACHE_NAME = '${cacheName}';
@@ -79,7 +80,7 @@ self.addEventListener('fetch', (event) => {
         })
         .catch(() => {
           if (req.mode === 'navigate') {
-            return caches.match('/index.html');
+            return caches.match('${BASE}/index.html');
           }
           return new Response('Offline', { status: 503 });
         });
@@ -89,6 +90,7 @@ self.addEventListener('fetch', (event) => {
 `;
 
 fs.writeFileSync(path.join(distDir, 'sw.js'), swCode);
+fs.writeFileSync(path.join(distDir, '.nojekyll'), '');
 
 const indexPath = path.join(distDir, 'index.html');
 let html = fs.readFileSync(indexPath, 'utf8');
@@ -102,8 +104,8 @@ const pwaHeadTags = `
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="VFX Slate" />
-    <link rel="manifest" href="/manifest.json" />
-    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />`;
+    <link rel="manifest" href="${BASE}/manifest.json" />
+    <link rel="apple-touch-icon" href="${BASE}/apple-touch-icon.png" />`;
 
 html = html.replace('</head>', `${pwaHeadTags}\n  </head>`);
 html = html.replace(
@@ -115,7 +117,7 @@ const swScript = `
     <script>
       if ('serviceWorker' in navigator) {
         window.addEventListener('load', function () {
-          navigator.serviceWorker.register('/sw.js').catch(function () {});
+          navigator.serviceWorker.register('${BASE}/sw.js').catch(function () {});
         });
       }
     </script>`;
