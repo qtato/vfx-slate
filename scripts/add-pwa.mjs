@@ -107,13 +107,41 @@ const pwaHeadTags = `
     <meta name="apple-mobile-web-app-title" content="VFX Slate" />
     <link rel="manifest" href="${BASE}/manifest.json" />
     <link rel="apple-touch-icon" href="${BASE}/apple-touch-icon.png" />
-    <style id="no-zoom">
+    <style id="native-lock">
       html, body {
-        touch-action: manipulation;
-        -webkit-text-size-adjust: 100%;
+        position: fixed;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        height: 100dvh;
+        margin: 0;
+        padding: 0;
+        overflow: hidden;
         overscroll-behavior: none;
+        -webkit-text-size-adjust: 100%;
+        touch-action: pan-y;
       }
-      input, textarea, select {
+      #root {
+        position: fixed;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        height: 100dvh;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+      }
+      *, *::before, *::after {
+        -webkit-user-select: none;
+        user-select: none;
+        -webkit-touch-callout: none;
+        -webkit-tap-highlight-color: transparent;
+        -webkit-user-drag: none;
+      }
+      input, textarea, [contenteditable="true"] {
+        -webkit-user-select: text !important;
+        user-select: text !important;
+        -webkit-touch-callout: default !important;
         font-size: 16px !important;
       }
     </style>`;
@@ -129,9 +157,19 @@ const swScript = `
       ['gesturestart', 'gesturechange', 'gestureend'].forEach(function (evt) {
         document.addEventListener(evt, function (e) { e.preventDefault(); }, { passive: false });
       });
-      document.addEventListener('touchmove', function (e) {
+      document.addEventListener('touchstart', function (e) {
         if (e.touches && e.touches.length > 1) { e.preventDefault(); }
       }, { passive: false });
+      document.addEventListener('touchmove', function (e) {
+        if ((e.touches && e.touches.length > 1) || (typeof e.scale === 'number' && e.scale !== 1)) {
+          e.preventDefault();
+        }
+      }, { passive: false });
+      document.addEventListener('dblclick', function (e) { e.preventDefault(); }, { passive: false });
+      document.addEventListener('contextmenu', function (e) {
+        var tag = e.target && e.target.tagName;
+        if (tag !== 'INPUT' && tag !== 'TEXTAREA') { e.preventDefault(); }
+      });
       if ('serviceWorker' in navigator) {
         window.addEventListener('load', function () {
           navigator.serviceWorker.register('${BASE}/sw.js').catch(function () {});

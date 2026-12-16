@@ -10,7 +10,8 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { colors, radii, spacing } from '../theme/colors';
+import { useTheme } from '../theme/ThemeContext';
+import { spacing } from '../theme/colors';
 
 interface FormModalProps {
   visible: boolean;
@@ -25,17 +26,28 @@ export const FormModal: React.FC<FormModalProps> = ({
   onClose,
   children,
 }) => {
+  const { theme } = useTheme();
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <KeyboardAvoidingView
         style={styles.overlay}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <View style={styles.sheet}>
-          <View style={styles.header}>
-            <Text style={styles.title}>{title}</Text>
+        <View
+          style={[
+            styles.sheet,
+            {
+              backgroundColor: theme.surface,
+              borderColor: theme.border,
+              borderTopLeftRadius: theme.cardRadius + 4,
+              borderTopRightRadius: theme.cardRadius + 4,
+            },
+          ]}
+        >
+          <View style={[styles.header, { borderBottomColor: theme.border }]}>
+            <Text style={[styles.title, { color: theme.textPrimary }]}>{title}</Text>
             <Pressable onPress={onClose} style={styles.closeBtn} hitSlop={10}>
-              <Ionicons name="close" size={22} color={colors.textSecondary} />
+              <Ionicons name="close" size={22} color={theme.textSecondary} />
             </Pressable>
           </View>
           <ScrollView
@@ -54,15 +66,11 @@ export const FormModal: React.FC<FormModalProps> = ({
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.72)',
+    backgroundColor: 'rgba(0,0,0,0.65)',
     justifyContent: 'flex-end',
   },
   sheet: {
-    backgroundColor: colors.surface,
-    borderTopLeftRadius: radii.lg,
-    borderTopRightRadius: radii.lg,
     borderTopWidth: 1,
-    borderColor: colors.border,
     maxHeight: '88%',
   },
   header: {
@@ -72,19 +80,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.md,
     borderBottomWidth: 1,
-    borderBottomColor: colors.border,
   },
   title: {
-    color: colors.textPrimary,
     fontSize: 17,
     fontWeight: '700',
   },
-  closeBtn: {
-    padding: 4,
-  },
-  body: {
-    maxHeight: '100%',
-  },
+  closeBtn: { padding: 4 },
+  body: { maxHeight: '100%' },
   bodyContent: {
     padding: spacing.lg,
     paddingBottom: spacing.xxl,

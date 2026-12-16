@@ -1,6 +1,7 @@
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
-import { colors, radii } from '../theme/colors';
+import { useTheme } from '../theme/ThemeContext';
+import { radii } from '../theme/colors';
 
 interface ProgressBarProps {
   percent: number;
@@ -10,13 +11,24 @@ interface ProgressBarProps {
 
 export const ProgressBar: React.FC<ProgressBarProps> = ({
   percent,
-  color = colors.accent,
+  color,
   height = 6,
 }) => {
+  const { theme } = useTheme();
   const clamped = Math.max(0, Math.min(100, percent));
   return (
-    <View style={[styles.track, { height }]}>
-      <View style={[styles.fill, { width: `${clamped}%`, backgroundColor: color }]} />
+    <View
+      style={[
+        styles.track,
+        { height, backgroundColor: theme.surfaceElevated },
+      ]}
+    >
+      <View
+        style={[
+          styles.fill,
+          { width: `${clamped}%`, backgroundColor: color || theme.accent },
+        ]}
+      />
     </View>
   );
 };
@@ -24,7 +36,6 @@ export const ProgressBar: React.FC<ProgressBarProps> = ({
 const styles = StyleSheet.create({
   track: {
     width: '100%',
-    backgroundColor: colors.surfaceElevated,
     borderRadius: radii.pill,
     overflow: 'hidden',
   },

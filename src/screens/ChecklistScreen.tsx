@@ -11,6 +11,7 @@ import {
 import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
 import { useVfxStore } from '../context/VfxStoreContext';
+import { useTheme } from '../theme/ThemeContext';
 import { VFX_LIST_PRESETS, type VfxListPresetId } from '../data/templates';
 import { getListStats, getProjectStats } from '../utils/exportReport';
 import { Badge } from '../components/Badge';
@@ -18,10 +19,43 @@ import { FormModal } from '../components/FormModal';
 import { ItemDetailModal } from '../components/ItemDetailModal';
 import { ProgressBar } from '../components/ProgressBar';
 import { ShareProjectModal } from '../components/ShareProjectModal';
-import { colors, radii, spacing } from '../theme/colors';
-import type { VfxList } from '../types/vfx';
+import { ThemePickerModal } from '../components/ThemePickerModal';
+import { radii, spacing } from '../theme/colors';
+import type { ListMode, VfxList } from '../types/vfx';
+
+const WEB_TOP_PAD =
+  Platform.OS === 'web'
+    ? ('calc(env(safe-area-inset-top, 0px) + 12px)' as unknown as number)
+    : 12;
+
+const LIST_MODE_OPTIONS: Array<{
+  id: ListMode;
+  label: string;
+  desc: string;
+  icon: string;
+}> = [
+  {
+    id: 'checklist',
+    label: 'Checklist',
+    desc: 'Track items done / not done',
+    icon: 'checkbox-outline',
+  },
+  {
+    id: 'single_choice',
+    label: 'Pick One',
+    desc: 'Choose 1 winning option',
+    icon: 'radio-button-on-outline',
+  },
+  {
+    id: 'multi_choice',
+    label: 'Pick Multiple',
+    desc: 'Choose 1 or more options',
+    icon: 'checkmark-done-circle-outline',
+  },
+];
 
 export const ChecklistScreen: React.FC = () => {
+  const { theme } = useTheme();
   const {
     projects,
     activeProject,
@@ -44,12 +78,15 @@ export const ChecklistScreen: React.FC = () => {
   // Modals
   const [showProjectPicker, setShowProjectPicker] = useState(false);
   const [showShare, setShowShare] = useState(false);
+  const [showThemePicker, setShowThemePicker] = useState(false);
   const [showListModal, setShowListModal] = useState(false);
   const [editingListId, setEditingListId] = useState<string | null>(null);
   const [listTitle, setListTitle] = useState('');
   const [listDesc, setListDesc] = useState('');
+  const [listMode, setListMode] = useState<ListMode>('checklist');
   const [listPreset, setListPreset] = useState<VfxListPresetId>('blank');
 
+  const [menuList, setMenuList] = useState<VfxList | null>(null);
   const [detailTarget, setDetailTarget] = useState<{ listId: string; taskId: string } | null>(
     null
   );
@@ -84,6 +121,7 @@ export const ChecklistScreen: React.FC = () => {
     setEditingListId(null);
     setListTitle('');
     setListDesc('');
+    setListMode('checklist');
     setListPreset('blank');
     setShowListModal(true);
   };
@@ -92,14 +130,24 @@ export const ChecklistScreen: React.FC = () => {
     setEditingListId(list.id);
     setListTitle(list.title);
     setListDesc(list.description);
+    setListMode(list.mode || 'checklist');
     setShowListModal(true);
   };
 
   const handleSaveList = () => {
     if (editingListId) {
-      updateList(editingListId, { title: listTitle, description: listDesc });
+      updateList(editingListId, {
+        title: listTitle,
+        description: listDesc,
+        mode: listMode,
+      });
     } else {
-      addList({ title: listTitle, description: listDesc, presetId: listPreset });
+      addList({
+        title: listTitle,
+        description: listDesc,
+        mode: listMode,
+        presetId: listMode === 'checklist' ? listPreset : 'blank',
+      });
     }
     setShowListModal(false);
     setEditingListId(null);
@@ -107,10 +155,12 @@ export const ChecklistScreen: React.FC = () => {
 
   if (!activeProject || !stats) {
     return (
-      <View style={styles.emptyContainer}>
-        <Ionicons name="checkbox-outline" size={44} color={colors.textMuted} />
-        <Text style={styles.emptyTitle}>No Project Selected</Text>
-        <Text style={styles.emptySub}>
+      <View style={[styles.emptyContainer, { backgroundColor: theme.bg }]}>
+        <Ionicons name="checkbox-outline" size={44} color={theme.textMuted} />
+        <Text style={[styles.emptyTitle, { color: theme.textPrimary }]}>
+          No Project Selected
+        </Text>
+        <Text style={[styles.emptySub, { color: theme.textSecondary }]}>
           Go to Projects to create a new VFX checklist or join with a Share Code.
         </Text>
       </View>
@@ -118,15 +168,27 @@ export const ChecklistScreen: React.FC = () => {
   }
 
   return (
-    <View style={styles.container}>
-      {/* Top Bar */}
-      <View style={styles.topBar}>
+    <View style={[styles.container, { backgroundColor: theme.bg }]}>
+      {/* Top Bar with Dynamic Island Safe-Area */}
+      <View
+        style={[
+          styles.topBar,
+          {
+            backgroundColor: theme.headerBg,
+            borderBottomColor: theme.border,
+            paddingTop: WEB_TOP_PAD,
+          },
+        ]}
+      >
         <Pressable onPress={() => setShowProjectPicker(true)} style={styles.projectBtn}>
           <View style={styles.rowCenter}>
-            <Text style={styles.projectTitle} numberOfLines={1}>
+            <Text
+              style={[styles.projectTitle, { color: theme.textPrimary }]}
+              numberOfLines={1}
+            >
               {activeProject.name}
             </Text>
-            <Ionicons name="chevron-down" size={16} color={colors.accent} />
+            <Ionicons name="chevron-down" size={16} color={theme.accent} />
           </View>
           <View style={styles.rowCenter}>
             <View
@@ -134,11 +196,11 @@ export const ChecklistScreen: React.FC = () => {
                 styles.liveDot,
                 {
                   backgroundColor:
-                    cloudStatus.mode === 'live' ? colors.success : colors.textMuted,
+                    cloudStatus.mode === 'live' ? theme.success : theme.textMuted,
                 },
               ]}
             />
-            <Text style={styles.liveText}>
+            <Text style={[styles.liveText, { color: theme.textSecondary }]}>
               {cloudStatus.mode === 'live' ? 'LIVE SYNC' : 'OFFLINE'}
               {activeProject.shareCode ? ` • ${activeProject.shareCode}` : ''}
             </Text>
@@ -146,66 +208,120 @@ export const ChecklistScreen: React.FC = () => {
         </Pressable>
 
         <View style={styles.rowCenter}>
-          <Pressable onPress={() => setShowShare(true)} style={styles.iconPillBtn}>
-            <Ionicons name="share-social-outline" size={16} color={colors.accent} />
+          <Pressable
+            onPress={() => setShowThemePicker(true)}
+            style={[styles.iconPillBtn, { backgroundColor: theme.surfaceElevated }]}
+          >
+            <Ionicons name="color-palette-outline" size={17} color={theme.accent} />
           </Pressable>
-          <Pressable onPress={openNewList} style={styles.addListBtn}>
-            <Ionicons name="add" size={16} color="#0B0E14" />
-            <Text style={styles.addListBtnText}>List</Text>
+          <Pressable
+            onPress={() => setShowShare(true)}
+            style={[styles.iconPillBtn, { backgroundColor: theme.accentSoft }]}
+          >
+            <Ionicons name="share-social-outline" size={17} color={theme.accent} />
+          </Pressable>
+          <Pressable
+            onPress={openNewList}
+            style={[
+              styles.addListBtn,
+              { backgroundColor: theme.accent, borderRadius: theme.buttonRadius },
+            ]}
+          >
+            <Ionicons name="add" size={16} color={theme.accentText} />
+            <Text style={[styles.addListBtnText, { color: theme.accentText }]}>List</Text>
           </Pressable>
         </View>
       </View>
 
       <ScrollView contentContainerStyle={styles.scrollContent}>
         {/* Progress & Filter Card */}
-        <View style={styles.summaryCard}>
+        <View
+          style={[
+            styles.summaryCard,
+            {
+              backgroundColor: theme.surface,
+              borderColor: theme.border,
+              borderRadius: theme.cardRadius,
+            },
+          ]}
+        >
           <View style={styles.rowBetween}>
-            <Text style={styles.summaryTitle}>
+            <Text style={[styles.summaryTitle, { color: theme.textPrimary }]}>
               {stats.doneItems} / {stats.totalItems} Done ({stats.percent}%)
             </Text>
-            <Text style={styles.summarySub}>{stats.listCount} Lists</Text>
+            <Text style={[styles.summarySub, { color: theme.textSecondary }]}>
+              {stats.listCount} Lists
+            </Text>
           </View>
           <ProgressBar
             percent={stats.percent}
-            color={stats.percent === 100 ? colors.success : colors.accent}
+            color={stats.percent === 100 ? theme.success : theme.accent}
           />
           <TextInput
-            style={styles.searchInput}
-            placeholder="Search items, descriptions, or comments..."
-            placeholderTextColor={colors.textMuted}
+            style={[
+              styles.searchInput,
+              {
+                backgroundColor: theme.surfaceElevated,
+                borderColor: theme.border,
+                borderRadius: theme.inputRadius,
+                color: theme.textPrimary,
+              },
+            ]}
+            placeholder="Search items, options, or comments..."
+            placeholderTextColor={theme.textMuted}
             value={search}
             onChangeText={setSearch}
           />
           <View style={styles.filterRow}>
-            {(['all', 'todo', 'done'] as const).map((f) => (
-              <Pressable
-                key={f}
-                onPress={() => setFilter(f)}
-                style={[styles.filterChip, filter === f && styles.filterChipActive]}
-              >
-                <Text
+            {(['all', 'todo', 'done'] as const).map((f) => {
+              const active = filter === f;
+              return (
+                <Pressable
+                  key={f}
+                  onPress={() => setFilter(f)}
                   style={[
-                    styles.filterChipText,
-                    filter === f && styles.filterChipTextActive,
+                    styles.filterChip,
+                    {
+                      backgroundColor: active ? theme.accentSoft : theme.surfaceElevated,
+                      borderColor: active ? theme.accent : theme.border,
+                    },
                   ]}
                 >
-                  {f === 'all' ? 'All' : f === 'todo' ? 'To Do' : 'Done'}
-                </Text>
-              </Pressable>
-            ))}
+                  <Text
+                    style={[
+                      styles.filterChipText,
+                      { color: active ? theme.accent : theme.textSecondary },
+                    ]}
+                  >
+                    {f === 'all' ? 'All' : f === 'todo' ? 'To Do' : 'Done'}
+                  </Text>
+                </Pressable>
+              );
+            })}
           </View>
         </View>
 
         {/* Lists */}
         {activeProject.lists.length === 0 ? (
-          <View style={styles.emptyListBox}>
-            <Text style={styles.emptySub}>
-              No lists yet. Tap "+ List" to create your first VFX checklist!
+          <View
+            style={[
+              styles.emptyListBox,
+              {
+                backgroundColor: theme.surface,
+                borderColor: theme.border,
+                borderRadius: theme.cardRadius,
+              },
+            ]}
+          >
+            <Text style={[styles.emptySub, { color: theme.textSecondary }]}>
+              No lists yet. Tap "+ List" to create a Checklist or Choice list!
             </Text>
           </View>
         ) : (
           activeProject.lists.map((list) => {
             const lStats = getListStats(list);
+            const mode = lStats.mode;
+            const isChoice = mode === 'single_choice' || mode === 'multi_choice';
             const q = search.trim().toLowerCase();
             const visibleItems = list.items.filter((item) => {
               if (filter === 'todo' && item.done) return false;
@@ -220,9 +336,19 @@ export const ChecklistScreen: React.FC = () => {
             });
 
             return (
-              <View key={list.id} style={styles.listCard}>
-                {/* List Header */}
-                <View style={styles.listHeader}>
+              <View
+                key={list.id}
+                style={[
+                  styles.listCard,
+                  {
+                    backgroundColor: theme.surface,
+                    borderColor: theme.border,
+                    borderRadius: theme.cardRadius,
+                  },
+                ]}
+              >
+                {/* Clean Uncluttered List Header */}
+                <View style={[styles.listHeader, { borderBottomColor: theme.border }]}>
                   <Pressable
                     onPress={() => toggleListCollapsed(list.id)}
                     style={[styles.rowCenter, { flex: 1 }]}
@@ -230,37 +356,42 @@ export const ChecklistScreen: React.FC = () => {
                     <Ionicons
                       name={list.collapsed ? 'chevron-forward' : 'chevron-down'}
                       size={18}
-                      color={colors.accent}
+                      color={theme.accent}
                     />
                     <View style={{ flex: 1 }}>
-                      <Text style={styles.listTitle}>{list.title}</Text>
+                      <Text style={[styles.listTitle, { color: theme.textPrimary }]}>
+                        {list.title}
+                      </Text>
                       {list.description ? (
-                        <Text style={styles.listDesc} numberOfLines={2}>
+                        <Text
+                          style={[styles.listDesc, { color: theme.textSecondary }]}
+                          numberOfLines={2}
+                        >
                           {list.description}
                         </Text>
                       ) : null}
                     </View>
                   </Pressable>
 
-                  <View style={styles.listControls}>
+                  <View style={styles.rowCenter}>
                     <Badge
-                      label={`${lStats.done}/${lStats.total}`}
-                      color={lStats.percent === 100 ? colors.success : colors.accent}
-                      bgColor={
-                        lStats.percent === 100 ? colors.successSoft : colors.accentSoft
-                      }
+                      label={lStats.badgeLabel}
+                      color={lStats.isComplete ? theme.success : theme.accent}
+                      bgColor={lStats.isComplete ? theme.successSoft : theme.accentSoft}
                     />
-                    <Pressable onPress={() => reorderList(list.id, 'up')} hitSlop={6}>
-                      <Ionicons name="chevron-up" size={16} color={colors.textSecondary} />
-                    </Pressable>
-                    <Pressable onPress={() => reorderList(list.id, 'down')} hitSlop={6}>
-                      <Ionicons name="chevron-down" size={16} color={colors.textSecondary} />
-                    </Pressable>
-                    <Pressable onPress={() => openEditList(list)} hitSlop={6}>
-                      <Ionicons name="create-outline" size={16} color={colors.textSecondary} />
-                    </Pressable>
-                    <Pressable onPress={() => setConfirmDeleteList(list)} hitSlop={6}>
-                      <Ionicons name="trash-outline" size={16} color={colors.danger} />
+                    <Pressable
+                      onPress={() => setMenuList(list)}
+                      hitSlop={8}
+                      style={[
+                        styles.menuDotsBtn,
+                        { backgroundColor: theme.surfaceElevated },
+                      ]}
+                    >
+                      <Ionicons
+                        name="ellipsis-horizontal"
+                        size={16}
+                        color={theme.textSecondary}
+                      />
                     </Pressable>
                   </View>
                 </View>
@@ -269,27 +400,70 @@ export const ChecklistScreen: React.FC = () => {
                 {!list.collapsed && (
                   <>
                     {visibleItems.length === 0 ? (
-                      <Text style={styles.emptyItemsText}>
+                      <Text style={[styles.emptyItemsText, { color: theme.textMuted }]}>
                         {list.items.length === 0
-                          ? 'Empty list — add your first item below.'
+                          ? isChoice
+                            ? 'No options yet — add your choices below.'
+                            : 'Empty list — add your first item below.'
                           : 'No matching items.'}
                       </Text>
                     ) : (
                       visibleItems.map((item) => {
                         const subDone = item.children.filter((c) => c.done).length;
                         return (
-                          <View key={item.id} style={styles.itemBlock}>
+                          <View
+                            key={item.id}
+                            style={[
+                              styles.itemBlock,
+                              { borderBottomColor: theme.border + '66' },
+                              isChoice &&
+                                item.done && {
+                                  backgroundColor: theme.accentSoft,
+                                  borderRadius: theme.inputRadius,
+                                  paddingHorizontal: 8,
+                                  borderBottomColor: 'transparent',
+                                },
+                            ]}
+                          >
                             <View style={styles.itemRow}>
                               <Pressable
                                 onPress={() => handleToggleItem(list.id, item.id)}
                                 style={[
-                                  styles.checkbox,
-                                  item.done && styles.checkboxChecked,
+                                  mode === 'single_choice'
+                                    ? styles.radioOuter
+                                    : mode === 'multi_choice'
+                                    ? styles.multiCircle
+                                    : styles.checkbox,
+                                  {
+                                    borderColor: item.done
+                                      ? isChoice
+                                        ? theme.accent
+                                        : theme.success
+                                      : theme.textMuted,
+                                    backgroundColor:
+                                      item.done && mode !== 'single_choice'
+                                        ? isChoice
+                                          ? theme.accent
+                                          : theme.success
+                                        : 'transparent',
+                                  },
                                 ]}
                                 hitSlop={6}
                               >
-                                {item.done && (
-                                  <Ionicons name="checkmark" size={17} color="#0B0E14" />
+                                {item.done && mode === 'single_choice' && (
+                                  <View
+                                    style={[
+                                      styles.radioInner,
+                                      { backgroundColor: theme.accent },
+                                    ]}
+                                  />
+                                )}
+                                {item.done && mode !== 'single_choice' && (
+                                  <Ionicons
+                                    name="checkmark"
+                                    size={16}
+                                    color={isChoice ? theme.accentText : '#FFFFFF'}
+                                  />
                                 )}
                               </Pressable>
 
@@ -302,13 +476,25 @@ export const ChecklistScreen: React.FC = () => {
                                 <Text
                                   style={[
                                     styles.itemTitle,
-                                    item.done && styles.itemTitleDone,
+                                    { color: theme.textPrimary },
+                                    item.done &&
+                                      mode === 'checklist' && {
+                                        textDecorationLine: 'line-through',
+                                        color: theme.textSecondary,
+                                      },
+                                    item.done &&
+                                      isChoice && {
+                                        color: theme.accent,
+                                      },
                                   ]}
                                 >
                                   {item.title}
                                 </Text>
                                 {item.description ? (
-                                  <Text style={styles.itemDesc} numberOfLines={2}>
+                                  <Text
+                                    style={[styles.itemDesc, { color: theme.textSecondary }]}
+                                    numberOfLines={2}
+                                  >
                                     {item.description}
                                   </Text>
                                 ) : null}
@@ -317,20 +503,25 @@ export const ChecklistScreen: React.FC = () => {
                                   {item.important && (
                                     <Badge
                                       label="IMPORTANT"
-                                      color={colors.danger}
-                                      bgColor={colors.dangerSoft}
+                                      color={theme.danger}
+                                      bgColor={theme.dangerSoft}
                                     />
                                   )}
                                   {item.done && item.checkedBy && (
-                                    <Text style={styles.checkedBy}>✓ {item.checkedBy}</Text>
+                                    <Text
+                                      style={[styles.checkedBy, { color: theme.success }]}
+                                    >
+                                      {isChoice ? 'Selected by ' : '✓ '}
+                                      {item.checkedBy}
+                                    </Text>
                                   )}
                                   {item.children.length > 0 && (
-                                    <Text style={styles.metaChip}>
+                                    <Text style={[styles.metaChip, { color: theme.info }]}>
                                       ☑ {subDone}/{item.children.length}
                                     </Text>
                                   )}
                                   {item.comments.length > 0 && (
-                                    <Text style={styles.metaChip}>
+                                    <Text style={[styles.metaChip, { color: theme.info }]}>
                                       💬 {item.comments.length}
                                     </Text>
                                   )}
@@ -349,14 +540,13 @@ export const ChecklistScreen: React.FC = () => {
                                   size={17}
                                   color={
                                     item.comments.length > 0
-                                      ? colors.accent
-                                      : colors.textMuted
+                                      ? theme.accent
+                                      : theme.textMuted
                                   }
                                 />
                               </Pressable>
                             </View>
 
-                            {/* Nested Children Preview */}
                             {item.children.length > 0 && (
                               <View style={styles.childrenWrap}>
                                 {item.children.map((sub) => (
@@ -370,12 +560,16 @@ export const ChecklistScreen: React.FC = () => {
                                     <Ionicons
                                       name={sub.done ? 'checkbox' : 'square-outline'}
                                       size={16}
-                                      color={sub.done ? colors.success : colors.textMuted}
+                                      color={sub.done ? theme.success : theme.textMuted}
                                     />
                                     <Text
                                       style={[
                                         styles.childText,
-                                        sub.done && styles.childTextDone,
+                                        { color: theme.textSecondary },
+                                        sub.done && {
+                                          textDecorationLine: 'line-through',
+                                          color: theme.textMuted,
+                                        },
                                       ]}
                                     >
                                       {sub.title}
@@ -389,12 +583,24 @@ export const ChecklistScreen: React.FC = () => {
                       })
                     )}
 
-                    {/* Quick Add Child Item */}
+                    {/* Quick Add Child Item / Option */}
                     <View style={styles.quickAddRow}>
                       <TextInput
-                        style={styles.quickAddInput}
-                        placeholder={`Add item to "${list.title}"...`}
-                        placeholderTextColor={colors.textMuted}
+                        style={[
+                          styles.quickAddInput,
+                          {
+                            backgroundColor: theme.surfaceElevated,
+                            borderColor: theme.border,
+                            borderRadius: theme.inputRadius,
+                            color: theme.textPrimary,
+                          },
+                        ]}
+                        placeholder={
+                          isChoice
+                            ? `Add option to "${list.title}"...`
+                            : `Add item to "${list.title}"...`
+                        }
+                        placeholderTextColor={theme.textMuted}
                         value={quickInputs[list.id] || ''}
                         onChangeText={(txt) =>
                           setQuickInputs((prev) => ({ ...prev, [list.id]: txt }))
@@ -403,9 +609,12 @@ export const ChecklistScreen: React.FC = () => {
                       />
                       <Pressable
                         onPress={() => handleQuickAdd(list.id)}
-                        style={styles.quickAddBtn}
+                        style={[
+                          styles.quickAddBtn,
+                          { backgroundColor: theme.accent, borderRadius: theme.buttonRadius },
+                        ]}
                       >
-                        <Ionicons name="add" size={20} color="#0B0E14" />
+                        <Ionicons name="add" size={20} color={theme.accentText} />
                       </Pressable>
                     </View>
                   </>
@@ -415,11 +624,147 @@ export const ChecklistScreen: React.FC = () => {
           })
         )}
 
-        <Pressable onPress={openNewList} style={styles.bottomNewListBtn}>
-          <Ionicons name="add-circle-outline" size={18} color={colors.accent} />
-          <Text style={styles.bottomNewListText}>Add New Checklist</Text>
+        <Pressable
+          onPress={openNewList}
+          style={[
+            styles.bottomNewListBtn,
+            {
+              borderColor: theme.accent,
+              backgroundColor: theme.accentSoft,
+              borderRadius: theme.cardRadius,
+            },
+          ]}
+        >
+          <Ionicons name="add-circle-outline" size={18} color={theme.accent} />
+          <Text style={[styles.bottomNewListText, { color: theme.accent }]}>
+            Add New List / Choice
+          </Text>
         </Pressable>
       </ScrollView>
+
+      {/* List Options Menu Modal */}
+      <FormModal
+        visible={Boolean(menuList)}
+        title={menuList?.title || 'List Options'}
+        onClose={() => setMenuList(null)}
+      >
+        {menuList && (
+          <View style={{ gap: spacing.sm }}>
+            <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>
+              SWITCH LIST MODE
+            </Text>
+            <View style={styles.modeRow}>
+              {LIST_MODE_OPTIONS.map((opt) => {
+                const active = (menuList.mode || 'checklist') === opt.id;
+                return (
+                  <Pressable
+                    key={opt.id}
+                    onPress={() => {
+                      updateList(menuList.id, {
+                        title: menuList.title,
+                        description: menuList.description,
+                        mode: opt.id,
+                      });
+                      setMenuList(null);
+                    }}
+                    style={[
+                      styles.modeCard,
+                      {
+                        backgroundColor: active
+                          ? theme.accentSoft
+                          : theme.surfaceElevated,
+                        borderColor: active ? theme.accent : theme.border,
+                        borderRadius: theme.inputRadius,
+                      },
+                    ]}
+                  >
+                    <Ionicons
+                      name={opt.icon as never}
+                      size={18}
+                      color={active ? theme.accent : theme.textSecondary}
+                    />
+                    <Text
+                      style={[
+                        styles.modeLabel,
+                        { color: active ? theme.accent : theme.textPrimary },
+                      ]}
+                    >
+                      {opt.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <Pressable
+              onPress={() => {
+                const target = menuList;
+                setMenuList(null);
+                openEditList(target);
+              }}
+              style={[
+                styles.menuActionRow,
+                { backgroundColor: theme.surfaceElevated, borderColor: theme.border },
+              ]}
+            >
+              <Ionicons name="create-outline" size={18} color={theme.textPrimary} />
+              <Text style={[styles.menuActionText, { color: theme.textPrimary }]}>
+                Edit Title & Description
+              </Text>
+            </Pressable>
+
+            <View style={styles.rowCenter}>
+              <Pressable
+                onPress={() => {
+                  reorderList(menuList.id, 'up');
+                  setMenuList(null);
+                }}
+                style={[
+                  styles.menuActionRow,
+                  { flex: 1, backgroundColor: theme.surfaceElevated, borderColor: theme.border },
+                ]}
+              >
+                <Ionicons name="arrow-up" size={16} color={theme.textPrimary} />
+                <Text style={[styles.menuActionText, { color: theme.textPrimary }]}>
+                  Move Up
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() => {
+                  reorderList(menuList.id, 'down');
+                  setMenuList(null);
+                }}
+                style={[
+                  styles.menuActionRow,
+                  { flex: 1, backgroundColor: theme.surfaceElevated, borderColor: theme.border },
+                ]}
+              >
+                <Ionicons name="arrow-down" size={16} color={theme.textPrimary} />
+                <Text style={[styles.menuActionText, { color: theme.textPrimary }]}>
+                  Move Down
+                </Text>
+              </Pressable>
+            </View>
+
+            <Pressable
+              onPress={() => {
+                const target = menuList;
+                setMenuList(null);
+                setConfirmDeleteList(target);
+              }}
+              style={[
+                styles.menuActionRow,
+                { backgroundColor: theme.dangerSoft, borderColor: theme.danger },
+              ]}
+            >
+              <Ionicons name="trash-outline" size={18} color={theme.danger} />
+              <Text style={[styles.menuActionText, { color: theme.danger }]}>
+                Delete List
+              </Text>
+            </Pressable>
+          </View>
+        )}
+      </FormModal>
 
       {/* Switch Project Modal */}
       <FormModal
@@ -437,15 +782,24 @@ export const ChecklistScreen: React.FC = () => {
                 selectProject(p.id);
                 setShowProjectPicker(false);
               }}
-              style={[styles.pickerRow, selected && styles.pickerRowActive]}
+              style={[
+                styles.pickerRow,
+                {
+                  backgroundColor: selected ? theme.accentSoft : theme.surfaceElevated,
+                  borderColor: selected ? theme.accent : theme.border,
+                  borderRadius: theme.inputRadius,
+                },
+              ]}
             >
               <View style={{ flex: 1 }}>
-                <Text style={styles.pickerTitle}>{p.name}</Text>
-                <Text style={styles.pickerSub}>
+                <Text style={[styles.pickerTitle, { color: theme.textPrimary }]}>
+                  {p.name}
+                </Text>
+                <Text style={[styles.pickerSub, { color: theme.textSecondary }]}>
                   {ps.listCount} lists • {ps.doneItems}/{ps.totalItems} done ({ps.percent}%)
                 </Text>
               </View>
-              {selected && <Ionicons name="checkmark-circle" size={20} color={colors.accent} />}
+              {selected && <Ionicons name="checkmark-circle" size={20} color={theme.accent} />}
             </Pressable>
           );
         })}
@@ -454,47 +808,123 @@ export const ChecklistScreen: React.FC = () => {
       {/* Add / Edit List Modal */}
       <FormModal
         visible={showListModal}
-        title={editingListId ? 'Edit List' : 'New VFX List'}
+        title={editingListId ? 'Edit List' : 'New List'}
         onClose={() => setShowListModal(false)}
       >
-        <Text style={styles.inputLabel}>List Title</Text>
+        <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>List Type</Text>
+        <View style={styles.modeRow}>
+          {LIST_MODE_OPTIONS.map((opt) => {
+            const active = listMode === opt.id;
+            return (
+              <Pressable
+                key={opt.id}
+                onPress={() => setListMode(opt.id)}
+                style={[
+                  styles.modeCard,
+                  {
+                    backgroundColor: active ? theme.accentSoft : theme.surfaceElevated,
+                    borderColor: active ? theme.accent : theme.border,
+                    borderRadius: theme.inputRadius,
+                  },
+                ]}
+              >
+                <Ionicons
+                  name={opt.icon as never}
+                  size={18}
+                  color={active ? theme.accent : theme.textSecondary}
+                />
+                <Text
+                  style={[
+                    styles.modeLabel,
+                    { color: active ? theme.accent : theme.textPrimary },
+                  ]}
+                >
+                  {opt.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>List Title</Text>
         <TextInput
-          style={styles.input}
-          placeholder="e.g. Hero Car Look-Dev, HDRI, 3DGS..."
-          placeholderTextColor={colors.textMuted}
+          style={[
+            styles.input,
+            {
+              backgroundColor: theme.surfaceElevated,
+              borderColor: theme.border,
+              borderRadius: theme.inputRadius,
+              color: theme.textPrimary,
+            },
+          ]}
+          placeholder={
+            listMode === 'checklist'
+              ? 'e.g. Hero Car Look-Dev, HDRI, 3DGS...'
+              : 'e.g. Car Color Replacement Choice'
+          }
+          placeholderTextColor={theme.textMuted}
           value={listTitle}
           onChangeText={setListTitle}
         />
-        <Text style={styles.inputLabel}>Description (Optional)</Text>
+        <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>
+          Description (Optional)
+        </Text>
         <TextInput
-          style={styles.input}
+          style={[
+            styles.input,
+            {
+              backgroundColor: theme.surfaceElevated,
+              borderColor: theme.border,
+              borderRadius: theme.inputRadius,
+              color: theme.textPrimary,
+            },
+          ]}
           placeholder="What is this list for?"
-          placeholderTextColor={colors.textMuted}
+          placeholderTextColor={theme.textMuted}
           value={listDesc}
           onChangeText={setListDesc}
         />
 
-        {!editingListId && (
+        {!editingListId && listMode === 'checklist' && (
           <>
-            <Text style={styles.inputLabel}>Start From</Text>
-            {VFX_LIST_PRESETS.map((preset) => (
-              <Pressable
-                key={preset.id}
-                onPress={() => setListPreset(preset.id)}
-                style={[
-                  styles.presetCard,
-                  listPreset === preset.id && styles.presetCardActive,
-                ]}
-              >
-                <Text style={styles.presetTitle}>{preset.label}</Text>
-                <Text style={styles.presetDesc}>{preset.description}</Text>
-              </Pressable>
-            ))}
+            <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>
+              Start From
+            </Text>
+            {VFX_LIST_PRESETS.map((preset) => {
+              const active = listPreset === preset.id;
+              return (
+                <Pressable
+                  key={preset.id}
+                  onPress={() => setListPreset(preset.id)}
+                  style={[
+                    styles.presetCard,
+                    {
+                      backgroundColor: active ? theme.accentSoft : theme.surfaceElevated,
+                      borderColor: active ? theme.accent : theme.border,
+                      borderRadius: theme.inputRadius,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.presetTitle, { color: theme.textPrimary }]}>
+                    {preset.label}
+                  </Text>
+                  <Text style={[styles.presetDesc, { color: theme.textSecondary }]}>
+                    {preset.description}
+                  </Text>
+                </Pressable>
+              );
+            })}
           </>
         )}
 
-        <Pressable onPress={handleSaveList} style={styles.submitBtn}>
-          <Text style={styles.submitBtnText}>
+        <Pressable
+          onPress={handleSaveList}
+          style={[
+            styles.submitBtn,
+            { backgroundColor: theme.accent, borderRadius: theme.buttonRadius },
+          ]}
+        >
+          <Text style={[styles.submitBtnText, { color: theme.accentText }]}>
             {editingListId ? 'Save List' : 'Create List'}
           </Text>
         </Pressable>
@@ -506,23 +936,34 @@ export const ChecklistScreen: React.FC = () => {
         title="Delete List?"
         onClose={() => setConfirmDeleteList(null)}
       >
-        <Text style={styles.confirmText}>
+        <Text style={[styles.confirmText, { color: theme.textSecondary }]}>
           Delete{' '}
-          <Text style={{ fontWeight: '800', color: colors.textPrimary }}>
+          <Text style={{ fontWeight: '800', color: theme.textPrimary }}>
             {confirmDeleteList?.title}
           </Text>{' '}
           and all its items?
         </Text>
         <View style={styles.confirmRow}>
-          <Pressable onPress={() => setConfirmDeleteList(null)} style={styles.cancelBtn}>
-            <Text style={styles.cancelBtnText}>Cancel</Text>
+          <Pressable
+            onPress={() => setConfirmDeleteList(null)}
+            style={[
+              styles.cancelBtn,
+              { borderColor: theme.border, borderRadius: theme.buttonRadius },
+            ]}
+          >
+            <Text style={[styles.cancelBtnText, { color: theme.textSecondary }]}>
+              Cancel
+            </Text>
           </Pressable>
           <Pressable
             onPress={() => {
               if (confirmDeleteList) deleteList(confirmDeleteList.id);
               setConfirmDeleteList(null);
             }}
-            style={styles.dangerBtn}
+            style={[
+              styles.dangerBtn,
+              { backgroundColor: theme.danger, borderRadius: theme.buttonRadius },
+            ]}
           >
             <Text style={styles.dangerBtnText}>Delete</Text>
           </Pressable>
@@ -541,71 +982,63 @@ export const ChecklistScreen: React.FC = () => {
         project={activeProject}
         onClose={() => setShowShare(false)}
       />
+
+      <ThemePickerModal
+        visible={showThemePicker}
+        onClose={() => setShowThemePicker(false)}
+      />
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.bg },
+  container: { flex: 1 },
   emptyContainer: {
     flex: 1,
-    backgroundColor: colors.bg,
     alignItems: 'center',
     justifyContent: 'center',
     padding: spacing.xxl,
     gap: spacing.md,
   },
-  emptyTitle: { color: colors.textPrimary, fontSize: 18, fontWeight: '700' },
-  emptySub: { color: colors.textSecondary, fontSize: 13, textAlign: 'center' },
+  emptyTitle: { fontSize: 18, fontWeight: '700' },
+  emptySub: { fontSize: 13, textAlign: 'center' },
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
+    paddingBottom: spacing.md,
     borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-    backgroundColor: colors.surface,
     gap: spacing.sm,
   },
   projectBtn: { flex: 1 },
-  projectTitle: { color: colors.textPrimary, fontSize: 16, fontWeight: '800', maxWidth: '88%' },
+  projectTitle: { fontSize: 16, fontWeight: '800', maxWidth: '88%' },
   liveDot: { width: 7, height: 7, borderRadius: 999 },
-  liveText: { color: colors.textSecondary, fontSize: 11, fontWeight: '600' },
+  liveText: { fontSize: 11, fontWeight: '600' },
   iconPillBtn: {
     padding: 8,
     borderRadius: radii.pill,
-    backgroundColor: colors.accentSoft,
   },
   addListBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 3,
-    backgroundColor: colors.accent,
     paddingHorizontal: 12,
     paddingVertical: 7,
-    borderRadius: radii.pill,
   },
-  addListBtnText: { color: '#0B0E14', fontSize: 13, fontWeight: '800' },
-  scrollContent: { padding: spacing.lg, gap: spacing.md, paddingBottom: 40 },
+  addListBtnText: { fontSize: 13, fontWeight: '800' },
+  scrollContent: { padding: spacing.lg, gap: spacing.md, paddingBottom: 32 },
   summaryCard: {
-    backgroundColor: colors.surface,
-    borderRadius: radii.lg,
     padding: spacing.md,
     borderWidth: 1,
-    borderColor: colors.border,
     gap: spacing.sm,
   },
-  summaryTitle: { color: colors.textPrimary, fontSize: 14, fontWeight: '700' },
-  summarySub: { color: colors.textSecondary, fontSize: 12, fontWeight: '600' },
+  summaryTitle: { fontSize: 14, fontWeight: '700' },
+  summarySub: { fontSize: 12, fontWeight: '600' },
   searchInput: {
-    backgroundColor: colors.surfaceElevated,
     borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radii.md,
     paddingHorizontal: spacing.md,
     paddingVertical: 8,
-    color: colors.textPrimary,
     fontSize: 13,
   },
   filterRow: { flexDirection: 'row', gap: 8 },
@@ -613,85 +1046,90 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 6,
     borderRadius: radii.pill,
-    backgroundColor: colors.surfaceElevated,
     borderWidth: 1,
-    borderColor: colors.border,
   },
-  filterChipActive: { backgroundColor: colors.accentSoft, borderColor: colors.accent },
-  filterChipText: { color: colors.textSecondary, fontSize: 12, fontWeight: '600' },
-  filterChipTextActive: { color: colors.accent, fontWeight: '700' },
+  filterChipText: { fontSize: 12, fontWeight: '700' },
   emptyListBox: {
-    backgroundColor: colors.surface,
-    borderRadius: radii.lg,
     padding: spacing.xl,
     borderWidth: 1,
-    borderColor: colors.border,
   },
   listCard: {
-    backgroundColor: colors.surface,
-    borderRadius: radii.lg,
     padding: spacing.md,
     borderWidth: 1,
-    borderColor: colors.border,
     gap: spacing.sm,
   },
   listHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    paddingBottom: 6,
+    paddingBottom: 8,
     borderBottomWidth: 1,
-    borderBottomColor: colors.border,
   },
-  listTitle: { color: colors.textPrimary, fontSize: 15, fontWeight: '800' },
-  listDesc: { color: colors.textSecondary, fontSize: 12, marginTop: 2 },
-  listControls: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  emptyItemsText: { color: colors.textMuted, fontSize: 12, fontStyle: 'italic', paddingVertical: 4 },
+  listTitle: { fontSize: 15, fontWeight: '800' },
+  listDesc: { fontSize: 12, marginTop: 2 },
+  menuDotsBtn: {
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderRadius: radii.pill,
+  },
+  emptyItemsText: { fontSize: 12, fontStyle: 'italic', paddingVertical: 4 },
   itemBlock: {
     borderBottomWidth: 1,
-    borderBottomColor: colors.border + '66',
     paddingVertical: 8,
     gap: 6,
   },
   itemRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
   checkbox: {
-    width: 26,
-    height: 26,
+    width: 24,
+    height: 24,
     borderRadius: 7,
     borderWidth: 2,
-    borderColor: colors.textMuted,
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: 2,
   },
-  checkboxChecked: { backgroundColor: colors.success, borderColor: colors.success },
-  itemTitle: { color: colors.textPrimary, fontSize: 14, fontWeight: '700' },
-  itemTitleDone: { textDecorationLine: 'line-through', color: colors.textSecondary },
-  itemDesc: { color: colors.textSecondary, fontSize: 12, marginTop: 2 },
+  radioOuter: {
+    width: 24,
+    height: 24,
+    borderRadius: 999,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 2,
+  },
+  radioInner: {
+    width: 12,
+    height: 12,
+    borderRadius: 999,
+  },
+  multiCircle: {
+    width: 24,
+    height: 24,
+    borderRadius: 999,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 2,
+  },
+  itemTitle: { fontSize: 14, fontWeight: '700' },
+  itemDesc: { fontSize: 12, marginTop: 2 },
   metaRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: 4 },
-  checkedBy: { color: colors.success, fontSize: 11, fontWeight: '600' },
-  metaChip: { color: colors.info, fontSize: 11, fontWeight: '600' },
-  childrenWrap: { paddingLeft: 36, gap: 5 },
+  checkedBy: { fontSize: 11, fontWeight: '600' },
+  metaChip: { fontSize: 11, fontWeight: '600' },
+  childrenWrap: { paddingLeft: 34, gap: 5 },
   childRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  childText: { color: colors.textSecondary, fontSize: 13 },
-  childTextDone: { textDecorationLine: 'line-through', color: colors.textMuted },
+  childText: { fontSize: 13 },
   quickAddRow: { flexDirection: 'row', gap: 8, marginTop: 4, alignItems: 'center' },
   quickAddInput: {
     flex: 1,
-    backgroundColor: colors.surfaceElevated,
     borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radii.md,
     paddingHorizontal: spacing.md,
     paddingVertical: 9,
-    color: colors.textPrimary,
     fontSize: 13,
   },
   quickAddBtn: {
-    backgroundColor: colors.accent,
     width: 38,
     height: 38,
-    borderRadius: radii.md,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -701,73 +1139,60 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 8,
     paddingVertical: 14,
-    borderRadius: radii.lg,
     borderWidth: 1,
     borderStyle: 'dashed',
-    borderColor: colors.accent,
-    backgroundColor: colors.accentSoft,
   },
-  bottomNewListText: { color: colors.accent, fontSize: 14, fontWeight: '700' },
+  bottomNewListText: { fontSize: 14, fontWeight: '700' },
+  modeRow: { flexDirection: 'row', gap: 8 },
+  modeCard: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    paddingVertical: 10,
+    paddingHorizontal: 6,
+    borderWidth: 1,
+  },
+  modeLabel: { fontSize: 11, fontWeight: '700', textAlign: 'center' },
+  menuActionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: spacing.md,
+    borderRadius: radii.md,
+    borderWidth: 1,
+  },
+  menuActionText: { fontSize: 14, fontWeight: '700' },
   pickerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     padding: spacing.md,
-    borderRadius: radii.md,
-    backgroundColor: colors.surfaceElevated,
     borderWidth: 1,
-    borderColor: colors.border,
   },
-  pickerRowActive: { borderColor: colors.accent, backgroundColor: colors.accentSoft },
-  pickerTitle: { color: colors.textPrimary, fontSize: 15, fontWeight: '700' },
-  pickerSub: { color: colors.textSecondary, fontSize: 12, marginTop: 2 },
-  inputLabel: { color: colors.textSecondary, fontSize: 12, fontWeight: '600' },
+  pickerTitle: { fontSize: 15, fontWeight: '700' },
+  pickerSub: { fontSize: 12, marginTop: 2 },
+  inputLabel: { fontSize: 12, fontWeight: '600' },
   input: {
-    backgroundColor: colors.surfaceElevated,
     borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radii.md,
     paddingHorizontal: spacing.md,
     paddingVertical: 10,
-    color: colors.textPrimary,
     fontSize: 14,
   },
-  presetCard: {
-    padding: spacing.md,
-    borderRadius: radii.md,
-    backgroundColor: colors.surfaceElevated,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  presetCardActive: { borderColor: colors.accent, backgroundColor: colors.accentSoft },
-  presetTitle: { color: colors.textPrimary, fontSize: 14, fontWeight: '700' },
-  presetDesc: { color: colors.textSecondary, fontSize: 12, marginTop: 2 },
+  presetCard: { padding: spacing.md, borderWidth: 1 },
+  presetTitle: { fontSize: 14, fontWeight: '700' },
+  presetDesc: { fontSize: 12, marginTop: 2 },
   submitBtn: {
-    backgroundColor: colors.accent,
-    borderRadius: radii.md,
     paddingVertical: 13,
     alignItems: 'center',
     marginTop: 4,
   },
-  submitBtnText: { color: '#0B0E14', fontSize: 15, fontWeight: '800' },
-  confirmText: { color: colors.textSecondary, fontSize: 14, lineHeight: 20 },
+  submitBtnText: { fontSize: 15, fontWeight: '800' },
+  confirmText: { fontSize: 14, lineHeight: 20 },
   confirmRow: { flexDirection: 'row', gap: spacing.sm, marginTop: 8 },
-  cancelBtn: {
-    flex: 1,
-    paddingVertical: 12,
-    borderRadius: radii.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    alignItems: 'center',
-  },
-  cancelBtnText: { color: colors.textSecondary, fontSize: 14, fontWeight: '700' },
-  dangerBtn: {
-    flex: 1,
-    paddingVertical: 12,
-    borderRadius: radii.md,
-    backgroundColor: colors.danger,
-    alignItems: 'center',
-  },
+  cancelBtn: { flex: 1, paddingVertical: 12, borderWidth: 1, alignItems: 'center' },
+  cancelBtnText: { fontSize: 14, fontWeight: '700' },
+  dangerBtn: { flex: 1, paddingVertical: 12, alignItems: 'center' },
   dangerBtnText: { color: '#FFFFFF', fontSize: 14, fontWeight: '800' },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  rowCenter: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  rowCenter: { flexDirection: 'row', alignItems: 'center', gap: 8 },
 });

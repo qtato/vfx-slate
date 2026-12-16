@@ -34,6 +34,7 @@ import type {
   ChecklistComment,
   ChecklistTask,
   CloudSyncStatus,
+  ListMode,
   Project,
   SubTask,
   UserProfile,
@@ -76,9 +77,13 @@ interface VfxStoreContextValue {
   addList: (input: {
     title: string;
     description: string;
+    mode?: ListMode;
     presetId?: VfxListPresetId;
   }) => string;
-  updateList: (listId: string, patch: { title: string; description: string }) => void;
+  updateList: (
+    listId: string,
+    patch: { title: string; description: string; mode?: ListMode }
+  ) => void;
   toggleListCollapsed: (listId: string) => void;
   reorderList: (listId: string, direction: 'up' | 'down') => void;
   deleteList: (listId: string) => void;
@@ -435,7 +440,8 @@ export const VfxStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const newList = createListFromPreset(
       input.presetId || 'blank',
       input.title,
-      input.description
+      input.description,
+      input.mode || 'checklist'
     );
     mutateActiveProject((p) => ({
       ...p,
@@ -450,7 +456,12 @@ export const VfxStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       lists: p.lists.map((l) =>
         l.id !== listId
           ? l
-          : { ...l, title: patch.title.trim() || l.title, description: patch.description }
+          : {
+              ...l,
+              title: patch.title.trim() || l.title,
+              description: patch.description,
+              mode: patch.mode !== undefined ? patch.mode : l.mode,
+            }
       ),
     }));
   };
@@ -536,23 +547,40 @@ export const VfxStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const checker = user?.displayName || user?.email || undefined;
     mutateActiveProject((p) => ({
       ...p,
-      lists: p.lists.map((l) =>
-        l.id !== listId
-          ? l
-          : {
-              ...l,
-              items: l.items.map((t) =>
-                t.id !== taskId
-                  ? t
-                  : {
-                      ...t,
-                      done: !t.done,
-                      checkedAt: !t.done ? now : undefined,
-                      checkedBy: !t.done ? checker : undefined,
-                    }
-              ),
-            }
-      ),
+      lists: p.lists.map((l) => {
+        if (l.id !== listId) return l;
+        const mode = l.mode || 'checklist';
+        if (mode === 'single_choice') {
+          return {
+            ...l,
+            items: l.items.map((t) => {
+              if (t.id !== taskId) {
+                return { ...t, done: false, checkedAt: undefined, checkedBy: undefined };
+              }
+              const nextDone = !t.done;
+              return {
+                ...t,
+                done: nextDone,
+                checkedAt: nextDone ? now : undefined,
+                checkedBy: nextDone ? checker : undefined,
+              };
+            }),
+          };
+        }
+        return {
+          ...l,
+          items: l.items.map((t) =>
+            t.id !== taskId
+              ? t
+              : {
+                  ...t,
+                  done: !t.done,
+                  checkedAt: !t.done ? now : undefined,
+                  checkedBy: !t.done ? checker : undefined,
+                }
+          ),
+        };
+      }),
     }));
   };
 

@@ -26,10 +26,13 @@ export interface ChecklistTask {
   createdAt: string;
 }
 
+export type ListMode = 'checklist' | 'single_choice' | 'multi_choice';
+
 export interface VfxList {
   id: string;
   title: string;
   description: string;
+  mode?: ListMode;
   collapsed?: boolean;
   items: ChecklistTask[];
   createdAt: string;

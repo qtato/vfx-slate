@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useVfxStore } from '../context/VfxStoreContext';
+import { useTheme } from '../theme/ThemeContext';
 import { FormModal } from './FormModal';
 import { colors, radii, spacing } from '../theme/colors';
 import type { ChecklistTask } from '../types/vfx';
@@ -30,6 +31,7 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
     deleteTaskComment,
   } = useVfxStore();
 
+  const { theme } = useTheme();
   const [newSubTitle, setNewSubTitle] = useState('');
   const [newComment, setNewComment] = useState('');
 
@@ -53,31 +55,50 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
       <View style={styles.statusRow}>
         <Pressable
           onPress={() => toggleTaskDone(listId, task.id)}
-          style={[styles.statusPill, task.done && styles.statusPillDone]}
+          style={[
+            styles.statusPill,
+            {
+              backgroundColor: task.done ? theme.success : theme.surfaceElevated,
+              borderColor: task.done ? theme.success : theme.border,
+              borderRadius: theme.buttonRadius,
+            },
+          ]}
         >
           <Ionicons
             name={task.done ? 'checkmark-circle' : 'ellipse-outline'}
             size={18}
-            color={task.done ? '#0B0E14' : colors.textPrimary}
+            color={task.done ? '#FFFFFF' : theme.textPrimary}
           />
-          <Text style={[styles.statusPillText, task.done && { color: '#0B0E14' }]}>
+          <Text
+            style={[
+              styles.statusPillText,
+              { color: task.done ? '#FFFFFF' : theme.textPrimary },
+            ]}
+          >
             {task.done ? 'Done' : 'Mark Done'}
           </Text>
         </Pressable>
 
         <Pressable
           onPress={() => updateTask(listId, task.id, { important: !task.important })}
-          style={[styles.flagPill, task.important && styles.flagPillActive]}
+          style={[
+            styles.flagPill,
+            {
+              backgroundColor: task.important ? theme.dangerSoft : theme.surfaceElevated,
+              borderColor: task.important ? theme.danger : theme.border,
+              borderRadius: theme.buttonRadius,
+            },
+          ]}
         >
           <Ionicons
             name={task.important ? 'flag' : 'flag-outline'}
             size={16}
-            color={task.important ? colors.danger : colors.textSecondary}
+            color={task.important ? theme.danger : theme.textSecondary}
           />
           <Text
             style={[
               styles.flagText,
-              task.important && { color: colors.danger },
+              { color: task.important ? theme.danger : theme.textSecondary },
             ]}
           >
             {task.important ? 'Important' : 'Flag'}

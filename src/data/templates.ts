@@ -1,4 +1,4 @@
-import type { ChecklistTask, Project, VfxList } from '../types/vfx';
+import type { ChecklistTask, ListMode, Project, VfxList } from '../types/vfx';
 
 export function makeId(prefix = 'id'): string {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
@@ -121,7 +121,8 @@ export const VFX_LIST_PRESETS: VfxListPreset[] = [
 export function createListFromPreset(
   presetId: VfxListPresetId,
   title: string,
-  description = ''
+  description = '',
+  mode: ListMode = 'checklist'
 ): VfxList {
   const now = new Date().toISOString();
   const preset = VFX_LIST_PRESETS.find((p) => p.id === presetId) || VFX_LIST_PRESETS[0];
@@ -145,6 +146,7 @@ export function createListFromPreset(
     id: makeId('list'),
     title: title.trim() || (presetId === 'blank' ? 'New Checklist' : preset.label),
     description: description.trim(),
+    mode,
     collapsed: false,
     items,
     createdAt: now,
@@ -164,10 +166,15 @@ export function normalizeProject(raw: unknown): Project {
   const lists: VfxList[] = rawLists.map((entry: unknown) => {
     const e = (entry && typeof entry === 'object' ? entry : {}) as Record<string, unknown>;
     if (Array.isArray(e.items)) {
+      const mode: ListMode =
+        e.mode === 'single_choice' || e.mode === 'multi_choice'
+          ? e.mode
+          : 'checklist';
       return {
         id: typeof e.id === 'string' ? e.id : makeId('list'),
         title: typeof e.title === 'string' ? e.title : 'Untitled List',
         description: typeof e.description === 'string' ? e.description : '',
+        mode,
         collapsed: Boolean(e.collapsed),
         createdAt: typeof e.createdAt === 'string' ? e.createdAt : now,
         items: e.items.map((it: unknown) => {

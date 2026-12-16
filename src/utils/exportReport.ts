@@ -3,12 +3,15 @@ import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import * as Print from 'expo-print';
 import { normalizeProject } from '../data/templates';
-import type { Project, VfxList } from '../types/vfx';
+import type { ListMode, Project, VfxList } from '../types/vfx';
 
 export interface ListStats {
+  mode: ListMode;
   total: number;
   done: number;
   percent: number;
+  badgeLabel: string;
+  isComplete: boolean;
 }
 
 export interface ProjectStats {
@@ -20,18 +23,59 @@ export interface ProjectStats {
 }
 
 export function getListStats(list: VfxList): ListStats {
+  const mode: ListMode = list.mode || 'checklist';
   const total = list.items.length;
   const done = list.items.filter((i) => i.done).length;
+
+  if (mode === 'single_choice') {
+    const isComplete = done > 0;
+    return {
+      mode,
+      total,
+      done,
+      percent: isComplete ? 100 : 0,
+      badgeLabel: isComplete ? 'DECIDED' : 'PICK ONE',
+      isComplete,
+    };
+  }
+
+  if (mode === 'multi_choice') {
+    const isComplete = done > 0;
+    return {
+      mode,
+      total,
+      done,
+      percent: isComplete ? 100 : 0,
+      badgeLabel: isComplete ? `${done} PICKED` : 'PICK ANY',
+      isComplete,
+    };
+  }
+
   const percent = total === 0 ? 100 : Math.round((done / total) * 100);
-  return { total, done, percent };
+  return {
+    mode,
+    total,
+    done,
+    percent,
+    badgeLabel: `${done}/${total}`,
+    isComplete: total > 0 && done === total,
+  };
 }
 
 export function getProjectStats(project: Project): ProjectStats {
   let totalItems = 0;
   let doneItems = 0;
   project.lists.forEach((l) => {
-    totalItems += l.items.length;
-    doneItems += l.items.filter((i) => i.done).length;
+    const mode = l.mode || 'checklist';
+    if (mode === 'single_choice' || mode === 'multi_choice') {
+      if (l.items.length > 0) {
+        totalItems += 1;
+        doneItems += l.items.some((i) => i.done) ? 1 : 0;
+      }
+    } else {
+      totalItems += l.items.length;
+      doneItems += l.items.filter((i) => i.done).length;
+    }
   });
   const remainingItems = totalItems - doneItems;
   const percent = totalItems === 0 ? 100 : Math.round((doneItems / totalItems) * 100);

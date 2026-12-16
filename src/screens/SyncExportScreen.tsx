@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   Alert,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -10,6 +11,8 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useVfxStore } from '../context/VfxStoreContext';
+import { useTheme } from '../theme/ThemeContext';
+import { ThemePickerModal } from '../components/ThemePickerModal';
 import {
   exportCsvFile,
   exportJsonBackup,
@@ -23,6 +26,7 @@ import { ShareProjectModal } from '../components/ShareProjectModal';
 import { colors, radii, spacing } from '../theme/colors';
 
 export const SyncExportScreen: React.FC = () => {
+  const { theme } = useTheme();
   const {
     projects,
     activeProject,
@@ -43,6 +47,7 @@ export const SyncExportScreen: React.FC = () => {
   const [importText, setImportText] = useState('');
   const [showJoin, setShowJoin] = useState(false);
   const [showShare, setShowShare] = useState(false);
+  const [showTheme, setShowTheme] = useState(false);
 
   const handleExport = async (type: 'pdf' | 'csv' | 'json') => {
     try {
@@ -87,9 +92,23 @@ export const SyncExportScreen: React.FC = () => {
   };
 
   return (
-    <View style={styles.container}>
-      <View style={styles.header}>
-        <Text style={styles.headerTitle}>Account, Sync & Export</Text>
+    <View style={[styles.container, { backgroundColor: theme.bg }]}>
+      <View
+        style={[
+          styles.header,
+          {
+            backgroundColor: theme.headerBg,
+            borderBottomColor: theme.border,
+            paddingTop:
+              Platform.OS === 'web'
+                ? ('calc(env(safe-area-inset-top, 0px) + 12px)' as unknown as number)
+                : 12,
+          },
+        ]}
+      >
+        <Text style={[styles.headerTitle, { color: theme.textPrimary }]}>
+          Account, Vibe & Export
+        </Text>
         <Badge
           label={cloudStatus.mode.toUpperCase()}
           color={
@@ -110,6 +129,37 @@ export const SyncExportScreen: React.FC = () => {
       </View>
 
       <ScrollView contentContainerStyle={styles.scrollContent}>
+        {/* UI Vibe & Colors */}
+        <View
+          style={[
+            styles.card,
+            {
+              backgroundColor: theme.surface,
+              borderColor: theme.border,
+              borderRadius: theme.cardRadius,
+            },
+          ]}
+        >
+          <Text style={[styles.cardTitle, { color: theme.textPrimary }]}>
+            UI Vibe & Colors
+          </Text>
+          <Text style={[styles.cardSub, { color: theme.textSecondary }]}>
+            Current: {theme.label} — {theme.tagline}
+          </Text>
+          <Pressable
+            onPress={() => setShowTheme(true)}
+            style={[
+              styles.secondaryBtn,
+              { backgroundColor: theme.accentSoft, borderColor: theme.accent },
+            ]}
+          >
+            <Ionicons name="color-palette-outline" size={16} color={theme.accent} />
+            <Text style={[styles.secondaryBtnText, { color: theme.accent }]}>
+              Change UI Vibe & Color
+            </Text>
+          </Pressable>
+        </View>
+
         {/* Google Account & Live Sync */}
         <View style={styles.card}>
           <Text style={styles.cardTitle}>Google Account & Crew Sync</Text>
@@ -237,6 +287,7 @@ export const SyncExportScreen: React.FC = () => {
         project={activeProject}
         onClose={() => setShowShare(false)}
       />
+      <ThemePickerModal visible={showTheme} onClose={() => setShowTheme(false)} />
     </View>
   );
 };

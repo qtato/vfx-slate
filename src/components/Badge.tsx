@@ -1,6 +1,7 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { colors, radii } from '../theme/colors';
+import { useTheme } from '../theme/ThemeContext';
+import { radii } from '../theme/colors';
 
 interface BadgeProps {
   label: string;
@@ -8,17 +9,21 @@ interface BadgeProps {
   bgColor?: string;
 }
 
-export const Badge: React.FC<BadgeProps> = ({
-  label,
-  color = colors.textSecondary,
-  bgColor = colors.surfaceElevated,
-}) => (
-  <View style={[styles.badge, { backgroundColor: bgColor, borderColor: color + '33' }]}>
-    <Text style={[styles.text, { color }]} numberOfLines={1}>
-      {label}
-    </Text>
-  </View>
-);
+export const Badge: React.FC<BadgeProps> = ({ label, color, bgColor }) => {
+  const { theme } = useTheme();
+  const fg = color || theme.textSecondary;
+  const bg = bgColor || theme.surfaceElevated;
+  return (
+    <View style={[styles.badge, { backgroundColor: bg, borderColor: fg + '33' }]}>
+      <Text
+        style={[styles.text, { color: fg, fontFamily: theme.monoFont }]}
+        numberOfLines={1}
+      >
+        {label}
+      </Text>
+    </View>
+  );
+};
 
 const styles = StyleSheet.create({
   badge: {

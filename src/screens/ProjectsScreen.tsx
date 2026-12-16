@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useVfxStore } from '../context/VfxStoreContext';
+import { useTheme } from '../theme/ThemeContext';
 import { getProjectStats } from '../utils/exportReport';
 import { Badge } from '../components/Badge';
 import { FormModal } from '../components/FormModal';
@@ -16,6 +17,7 @@ interface ProjectsScreenProps {
 }
 
 export const ProjectsScreen: React.FC<ProjectsScreenProps> = ({ onOpenChecklist }) => {
+  const { theme } = useTheme();
   const {
     projects,
     activeProject,
@@ -68,11 +70,23 @@ export const ProjectsScreen: React.FC<ProjectsScreenProps> = ({ onOpenChecklist 
   };
 
   return (
-    <View style={styles.container}>
-      <View style={styles.header}>
+    <View style={[styles.container, { backgroundColor: theme.bg }]}>
+      <View
+        style={[
+          styles.header,
+          {
+            backgroundColor: theme.headerBg,
+            borderBottomColor: theme.border,
+            paddingTop:
+              Platform.OS === 'web'
+                ? ('calc(env(safe-area-inset-top, 0px) + 12px)' as unknown as number)
+                : 12,
+          },
+        ]}
+      >
         <View style={{ flex: 1 }}>
-          <Text style={styles.brandTitle}>VFX SLATE</Text>
-          <Text style={styles.brandSub} numberOfLines={1}>
+          <Text style={[styles.brandTitle, { color: theme.accent }]}>VFX SLATE</Text>
+          <Text style={[styles.brandSub, { color: theme.textSecondary }]} numberOfLines={1}>
             {user ? `${user.displayName} (${user.email})` : 'Custom VFX Checklists'}
           </Text>
         </View>

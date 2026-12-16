@@ -3,24 +3,33 @@ import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { ThemeProvider, useTheme } from './src/theme/ThemeContext';
 import { VfxStoreProvider, useVfxStore } from './src/context/VfxStoreContext';
 import { ChecklistScreen } from './src/screens/ChecklistScreen';
 import { ProjectsScreen } from './src/screens/ProjectsScreen';
 import { SyncExportScreen } from './src/screens/SyncExportScreen';
 import { getProjectStats } from './src/utils/exportReport';
-import { colors } from './src/theme/colors';
 
 type TabKey = 'checklist' | 'projects' | 'account';
 
 const MainShell: React.FC = () => {
   const [activeTab, setActiveTab] = useState<TabKey>('checklist');
   const { activeProject } = useVfxStore();
+  const { theme } = useTheme();
   const remaining = activeProject ? getProjectStats(activeProject).remainingItems : 0;
 
-  return (
-    <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
-      <StatusBar style="light" />
-      <View style={styles.appFrame}>
+  const content = (
+    <>
+      <StatusBar style={theme.isDark ? 'light' : 'dark'} />
+      <View
+        style={[
+          styles.appFrame,
+          {
+            backgroundColor: theme.bg,
+            borderColor: theme.border,
+          },
+        ]}
+      >
         <View style={styles.screenArea}>
           {activeTab === 'checklist' && <ChecklistScreen />}
           {activeTab === 'projects' && (
@@ -28,7 +37,19 @@ const MainShell: React.FC = () => {
           )}
           {activeTab === 'account' && <SyncExportScreen />}
         </View>
-        <View style={styles.tabBar}>
+        <View
+          style={[
+            styles.tabBar,
+            {
+              backgroundColor: theme.tabBarBg,
+              borderTopColor: theme.border,
+              paddingBottom:
+                Platform.OS === 'web'
+                  ? ('calc(env(safe-area-inset-bottom, 0px) + 8px)' as unknown as number)
+                  : 8,
+            },
+          ]}
+        >
           {(
             [
               {
@@ -52,16 +73,22 @@ const MainShell: React.FC = () => {
                   <Ionicons
                     name={tab.icon}
                     size={21}
-                    color={active ? colors.accent : colors.textMuted}
+                    color={active ? theme.accent : theme.textMuted}
                   />
                   {'badge' in tab && tab.badge > 0 && (
-                    <View style={styles.badgeDot}>
-                      <Text style={styles.badgeDotText}>{tab.badge}</Text>
+                    <View style={[styles.badgeDot, { backgroundColor: theme.accent }]}>
+                      <Text style={[styles.badgeDotText, { color: theme.accentText }]}>
+                        {tab.badge}
+                      </Text>
                     </View>
                   )}
                 </View>
                 <Text
-                  style={[styles.tabLabel, active && styles.tabLabelActive]}
+                  style={[
+                    styles.tabLabel,
+                    { color: active ? theme.accent : theme.textMuted },
+                    active && styles.tabLabelActive,
+                  ]}
                   numberOfLines={1}
                 >
                   {tab.label}
@@ -71,42 +98,60 @@ const MainShell: React.FC = () => {
           })}
         </View>
       </View>
+    </>
+  );
+
+  if (Platform.OS === 'web') {
+    return (
+      <View style={[styles.webRoot, { backgroundColor: theme.bg }]}>{content}</View>
+    );
+  }
+
+  return (
+    <SafeAreaView
+      style={[styles.safeArea, { backgroundColor: theme.bg }]}
+      edges={['top', 'bottom']}
+    >
+      {content}
     </SafeAreaView>
   );
 };
 
 export default function App() {
   return (
-    <SafeAreaProvider>
-      <VfxStoreProvider>
-        <MainShell />
-      </VfxStoreProvider>
-    </SafeAreaProvider>
+    <ThemeProvider>
+      <SafeAreaProvider>
+        <VfxStoreProvider>
+          <MainShell />
+        </VfxStoreProvider>
+      </SafeAreaProvider>
+    </ThemeProvider>
   );
 }
 
 const styles = StyleSheet.create({
+  webRoot: {
+    flex: 1,
+    width: '100%',
+    height: '100%',
+    alignItems: 'center',
+    overflow: 'hidden',
+  },
   safeArea: {
     flex: 1,
-    backgroundColor: colors.bg,
-    alignItems: Platform.OS === 'web' ? 'center' : 'stretch',
   },
   appFrame: {
     flex: 1,
     width: '100%',
     maxWidth: Platform.OS === 'web' ? 540 : undefined,
-    backgroundColor: colors.bg,
     borderLeftWidth: Platform.OS === 'web' ? 1 : 0,
     borderRightWidth: Platform.OS === 'web' ? 1 : 0,
-    borderColor: colors.border,
   },
   screenArea: { flex: 1 },
   tabBar: {
     flexDirection: 'row',
-    backgroundColor: colors.surface,
     borderTopWidth: 1,
-    borderTopColor: colors.border,
-    paddingVertical: 8,
+    paddingTop: 8,
     paddingHorizontal: 4,
   },
   tabItem: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 3 },
@@ -115,7 +160,6 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: -4,
     right: -10,
-    backgroundColor: colors.accent,
     borderRadius: 999,
     minWidth: 16,
     height: 16,
@@ -123,7 +167,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 4,
   },
-  badgeDotText: { color: '#0B0E14', fontSize: 9, fontWeight: '800' },
-  tabLabel: { color: colors.textMuted, fontSize: 11, fontWeight: '600' },
-  tabLabelActive: { color: colors.accent, fontWeight: '700' },
+  badgeDotText: { fontSize: 9, fontWeight: '800' },
+  tabLabel: { fontSize: 11, fontWeight: '600' },
+  tabLabelActive: { fontWeight: '700' },
 });
