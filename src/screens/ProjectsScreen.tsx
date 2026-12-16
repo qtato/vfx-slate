@@ -1,0 +1,779 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { useVfxStore } from '../context/VfxStoreContext';
+import { SHOT_TEMPLATE_PRESETS, VFX_TAG_OPTIONS } from '../data/templates';
+import { getProjectStats, getShotStats } from '../utils/exportReport';
+import { Badge } from '../components/Badge';
+import { FormModal } from '../components/FormModal';
+import { ProgressBar } from '../components/ProgressBar';
+import { colors, radii, spacing } from '../theme/colors';
+import type { Scene, ShotStatus, ShotTemplateType } from '../types/vfx';
+
+interface ProjectsScreenProps {
+  onOpenShot: () => void;
+}
+
+const STATUS_COLORS: Record<ShotStatus, { color: string; bg: string; label: string }> = {
+  prep: { color: colors.info, bg: colors.infoSoft, label: 'PREP' },
+  shooting: { color: colors.accent, bg: colors.accentSoft, label: 'SHOOTING' },
+  wrapped: { color: colors.success, bg: colors.successSoft, label: 'WRAPPED' },
+};
+
+export const ProjectsScreen: React.FC<ProjectsScreenProps> = ({ onOpenShot }) => {
+  const {
+    projects,
+    activeProject,
+    activeShotId,
+    selectProject,
+    selectShot,
+    addProject,
+    deleteProject,
+    addScene,
+    addShot,
+    resetDemoProject,
+    syncStatus,
+  } = useVfxStore();
+
+  const [viewingProjectId, setViewingProjectId] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | ShotStatus>('all');
+
+  // New Project Modal
+  const [showNewProj, setShowNewProj] = useState(false);
+  const [projName, setProjName] = useState('');
+  const [projCode, setProjCode] = useState('');
+  const [projDirector, setProjDirector] = useState('');
+  const [projSup, setProjSup] = useState('');
+  const [projLocation, setProjLocation] = useState('');
+
+  // New Scene Modal
+  const [showNewScene, setShowNewScene] = useState(false);
+  const [scNum, setScNum] = useState('');
+  const [scTitle, setScTitle] = useState('');
+  const [scIntExt, setScIntExt] = useState<Scene['intExt']>('EXT');
+  const [scTod, setScTod] = useState<Scene['timeOfDay']>('DAY');
+
+  // New Shot Modal
+  const [shotModalSceneId, setShotModalSceneId] = useState<string | null>(null);
+  const [shCode, setShCode] = useState('SH 010');
+  const [shSlate, setShSlate] = useState('');
+  const [shDesc, setShDesc] = useState('');
+  const [shTemplate, setShTemplate] = useState<ShotTemplateType>('full_vfx_3dgs');
+  const [shTags, setShTags] = useState<string[]>(['HDRI', '3DGS']);
+
+  const currentProject = useMemo(
+    () => projects.find((p) => p.id === viewingProjectId) || null,
+    [projects, viewingProjectId]
+  );
+
+  const handleCreateProject = () => {
+    const id = addProject({
+      name: projName,
+      productionCode: projCode,
+      director: projDirector,
+      vfxSupervisor: projSup,
+      shootDate: new Date().toISOString().slice(0, 10),
+      location: projLocation,
+    });
+    setProjName('');
+    setProjCode('');
+    setProjDirector('');
+    setProjSup('');
+    setProjLocation('');
+    setShowNewProj(false);
+    setViewingProjectId(id);
+  };
+
+  const handleCreateScene = () => {
+    if (!currentProject) return;
+    addScene(currentProject.id, {
+      sceneNumber: scNum || '01',
+      title: scTitle || 'New Scene',
+      intExt: scIntExt,
+      timeOfDay: scTod,
+      location: currentProject.location,
+    });
+    setScNum('');
+    setScTitle('');
+    setShowNewScene(false);
+  };
+
+  const handleCreateShot = () => {
+    if (!currentProject || !shotModalSceneId) return;
+    addShot(currentProject.id, shotModalSceneId, {
+      shotCode: shCode || 'SH 010',
+      description: shDesc,
+      slateNumber: shSlate,
+      vfxTags: shTags,
+      templateType: shTemplate,
+    });
+    setShotModalSceneId(null);
+    setShCode('SH 020');
+    setShSlate('');
+    setShDesc('');
+    onOpenShot();
+  };
+
+  const toggleTag = (tag: string) => {
+    setShTags((prev) =>
+      prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]
+    );
+  };
+
+  // PROJECT DETAIL VIEW
+  if (currentProject) {
+    const pStats = getProjectStats(currentProject);
+    return (
+      <View style={styles.container}>
+        <View style={styles.topBar}>
+          <Pressable
+            onPress={() => setViewingProjectId(null)}
+            style={styles.backBtn}
+          >
+            <Ionicons name="chevron-back" size={20} color={colors.accent} />
+            <Text style={styles.backText}>Projects</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => setShowNewScene(true)}
+            style={styles.primarySmallBtn}
+          >
+            <Ionicons name="add" size={16} color="#0B0E14" />
+            <Text style={styles.primarySmallBtnText}>Scene</Text>
+          </Pressable>
+        </View>
+
+        <ScrollView contentContainerStyle={styles.scrollContent}>
+          <View style={styles.heroCard}>
+            <View style={styles.rowBetween}>
+              <Text style={styles.heroTitle}>{currentProject.name}</Text>
+              <Badge
+                label={currentProject.productionCode || 'SHOOT'}
+                color={colors.accent}
+                bgColor={colors.accentSoft}
+              />
+            </View>
+            <Text style={styles.heroSub}>
+              VFX Sup: {currentProject.vfxSupervisor || '—'} • Dir:{' '}
+              {currentProject.director || '—'}
+            </Text>
+            <Text style={styles.heroSub}>
+              {currentProject.shootDate} • {currentProject.location || 'Location TBD'}
+            </Text>
+            <View style={styles.kpiRow}>
+              <Text style={styles.kpiText}>
+                {pStats.shotCount} Shots • {pStats.percent}% Complete
+              </Text>
+              {pStats.criticalRemaining > 0 && (
+                <Text style={styles.critCountText}>
+                  {pStats.criticalRemaining} Critical Missing
+                </Text>
+              )}
+            </View>
+            <ProgressBar
+              percent={pStats.percent}
+              color={pStats.criticalRemaining > 0 ? colors.accent : colors.success}
+            />
+          </View>
+
+          <View style={styles.filterBar}>
+            <TextInput
+              style={styles.searchInput}
+              placeholder="Search shot, slate, or tag..."
+              placeholderTextColor={colors.textMuted}
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+            />
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.pillRow}>
+              {(['all', 'prep', 'shooting', 'wrapped'] as const).map((st) => (
+                <Pressable
+                  key={st}
+                  onPress={() => setStatusFilter(st)}
+                  style={[
+                    styles.filterPill,
+                    statusFilter === st && styles.filterPillActive,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.filterPillText,
+                      statusFilter === st && styles.filterPillTextActive,
+                    ]}
+                  >
+                    {st.toUpperCase()}
+                  </Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+          </View>
+
+          {currentProject.scenes.map((scene) => {
+            const filteredShots = scene.shots.filter((sh) => {
+              if (statusFilter !== 'all' && sh.status !== statusFilter) return false;
+              if (!searchQuery.trim()) return true;
+              const q = searchQuery.toLowerCase();
+              return (
+                sh.shotCode.toLowerCase().includes(q) ||
+                sh.slateNumber.toLowerCase().includes(q) ||
+                sh.description.toLowerCase().includes(q) ||
+                sh.vfxTags.some((t) => t.toLowerCase().includes(q))
+              );
+            });
+
+            return (
+              <View key={scene.id} style={styles.sceneCard}>
+                <View style={styles.sceneHeader}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.sceneTitle}>
+                      SC {scene.sceneNumber} — {scene.title}
+                    </Text>
+                    <Text style={styles.sceneMeta}>
+                      {scene.intExt} • {scene.timeOfDay} • {scene.location || 'Set'}
+                    </Text>
+                  </View>
+                  <Pressable
+                    onPress={() => setShotModalSceneId(scene.id)}
+                    style={styles.addShotBtn}
+                  >
+                    <Ionicons name="add" size={16} color={colors.accent} />
+                    <Text style={styles.addShotText}>Shot</Text>
+                  </Pressable>
+                </View>
+
+                {filteredShots.length === 0 ? (
+                  <Text style={styles.emptyText}>No matching shots in this scene.</Text>
+                ) : (
+                  filteredShots.map((shot) => {
+                    const st = getShotStats(shot);
+                    const stMeta = STATUS_COLORS[shot.status];
+                    const isActive = shot.id === activeShotId;
+                    const camSummary = [
+                      shot.cameraData.focalLengthMm
+                        ? `${shot.cameraData.focalLengthMm}mm`
+                        : null,
+                      shot.cameraData.tStop || null,
+                      shot.cameraData.fps ? `${shot.cameraData.fps}fps` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' • ');
+
+                    return (
+                      <Pressable
+                        key={shot.id}
+                        onPress={() => {
+                          selectShot(currentProject.id, scene.id, shot.id);
+                          onOpenShot();
+                        }}
+                        style={[styles.shotCard, isActive && styles.shotCardActive]}
+                      >
+                        <View style={styles.rowBetween}>
+                          <View style={styles.rowCenter}>
+                            <Text style={styles.shotCode}>{shot.shotCode}</Text>
+                            {shot.slateNumber ? (
+                              <Text style={styles.slateLabel}>
+                                Slate {shot.slateNumber}
+                              </Text>
+                            ) : null}
+                          </View>
+                          <Badge
+                            label={stMeta.label}
+                            color={stMeta.color}
+                            bgColor={stMeta.bg}
+                          />
+                        </View>
+
+                        <Text style={styles.shotDesc} numberOfLines={2}>
+                          {shot.description || 'Tap to open on-set VFX checklist'}
+                        </Text>
+
+                        {camSummary ? (
+                          <Text style={styles.camSummary}>{camSummary}</Text>
+                        ) : null}
+
+                        <View style={styles.tagRow}>
+                          {shot.vfxTags.slice(0, 4).map((tag) => (
+                            <Badge key={tag} label={tag} />
+                          ))}
+                        </View>
+
+                        <View style={styles.shotFooter}>
+                          <View style={{ flex: 1 }}>
+                            <ProgressBar
+                              percent={st.percent}
+                              color={
+                                st.criticalRemaining > 0
+                                  ? colors.danger
+                                  : st.percent === 100
+                                  ? colors.success
+                                  : colors.accent
+                              }
+                            />
+                          </View>
+                          <Text style={styles.pctLabel}>{st.percent}%</Text>
+                          {st.criticalRemaining > 0 && (
+                            <Badge
+                              label={`${st.criticalRemaining} CRIT`}
+                              color={colors.danger}
+                              bgColor={colors.dangerSoft}
+                            />
+                          )}
+                        </View>
+                      </Pressable>
+                    );
+                  })
+                )}
+              </View>
+            );
+          })}
+        </ScrollView>
+
+        <FormModal
+          visible={showNewScene}
+          title="Add Scene"
+          onClose={() => setShowNewScene(false)}
+        >
+          <Text style={styles.inputLabel}>Scene Number</Text>
+          <TextInput
+            style={styles.input}
+            placeholder="e.g. 14B"
+            placeholderTextColor={colors.textMuted}
+            value={scNum}
+            onChangeText={setScNum}
+          />
+          <Text style={styles.inputLabel}>Scene Title</Text>
+          <TextInput
+            style={styles.input}
+            placeholder="e.g. Alleyway Portal Reveal"
+            placeholderTextColor={colors.textMuted}
+            value={scTitle}
+            onChangeText={setScTitle}
+          />
+          <Text style={styles.inputLabel}>INT / EXT</Text>
+          <View style={styles.chipWrap}>
+            {(['INT', 'EXT', 'INT/EXT'] as const).map((v) => (
+              <Pressable
+                key={v}
+                onPress={() => setScIntExt(v)}
+                style={[styles.choiceChip, scIntExt === v && styles.choiceChipActive]}
+              >
+                <Text
+                  style={[
+                    styles.choiceChipText,
+                    scIntExt === v && styles.choiceChipTextActive,
+                  ]}
+                >
+                  {v}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+          <Text style={styles.inputLabel}>Time of Day</Text>
+          <View style={styles.chipWrap}>
+            {(['DAY', 'NIGHT', 'DUSK', 'DAWN'] as const).map((v) => (
+              <Pressable
+                key={v}
+                onPress={() => setScTod(v)}
+                style={[styles.choiceChip, scTod === v && styles.choiceChipActive]}
+              >
+                <Text
+                  style={[
+                    styles.choiceChipText,
+                    scTod === v && styles.choiceChipTextActive,
+                  ]}
+                >
+                  {v}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+          <Pressable onPress={handleCreateScene} style={styles.submitBtn}>
+            <Text style={styles.submitBtnText}>Create Scene</Text>
+          </Pressable>
+        </FormModal>
+
+        <FormModal
+          visible={Boolean(shotModalSceneId)}
+          title="Add VFX Shot"
+          onClose={() => setShotModalSceneId(null)}
+        >
+          <Text style={styles.inputLabel}>Shot Code</Text>
+          <TextInput
+            style={styles.input}
+            placeholder="e.g. SH 040"
+            placeholderTextColor={colors.textMuted}
+            value={shCode}
+            onChangeText={setShCode}
+          />
+          <Text style={styles.inputLabel}>Slate Number</Text>
+          <TextInput
+            style={styles.input}
+            placeholder="e.g. 12A-4"
+            placeholderTextColor={colors.textMuted}
+            value={shSlate}
+            onChangeText={setShSlate}
+          />
+          <Text style={styles.inputLabel}>Description</Text>
+          <TextInput
+            style={styles.input}
+            placeholder="What is the VFX / 3DGS / post requirement?"
+            placeholderTextColor={colors.textMuted}
+            value={shDesc}
+            onChangeText={setShDesc}
+          />
+          <Text style={styles.inputLabel}>Checklist Template</Text>
+          {SHOT_TEMPLATE_PRESETS.map((preset) => (
+            <Pressable
+              key={preset.id}
+              onPress={() => setShTemplate(preset.id)}
+              style={[
+                styles.presetCard,
+                shTemplate === preset.id && styles.presetCardActive,
+              ]}
+            >
+              <Text style={styles.presetTitle}>{preset.label}</Text>
+              <Text style={styles.presetDesc}>{preset.description}</Text>
+            </Pressable>
+          ))}
+          <Text style={styles.inputLabel}>VFX Tags</Text>
+          <View style={styles.chipWrap}>
+            {VFX_TAG_OPTIONS.map((tag) => {
+              const active = shTags.includes(tag);
+              return (
+                <Pressable
+                  key={tag}
+                  onPress={() => toggleTag(tag)}
+                  style={[styles.choiceChip, active && styles.choiceChipActive]}
+                >
+                  <Text
+                    style={[
+                      styles.choiceChipText,
+                      active && styles.choiceChipTextActive,
+                    ]}
+                  >
+                    {tag}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          <Pressable onPress={handleCreateShot} style={styles.submitBtn}>
+            <Text style={styles.submitBtnText}>Create Shot & Open Checklist</Text>
+          </Pressable>
+        </FormModal>
+      </View>
+    );
+  }
+
+  // PROJECTS LIST VIEW
+  return (
+    <View style={styles.container}>
+      <View style={styles.header}>
+        <View>
+          <Text style={styles.brandTitle}>VFX SLATE</Text>
+          <Text style={styles.brandSub}>On-Set & Post-Production Supervision</Text>
+        </View>
+        <Pressable onPress={() => setShowNewProj(true)} style={styles.primarySmallBtn}>
+          <Ionicons name="add" size={16} color="#0B0E14" />
+          <Text style={styles.primarySmallBtnText}>Project</Text>
+        </Pressable>
+      </View>
+
+      <ScrollView contentContainerStyle={styles.scrollContent}>
+        <View style={styles.syncPillRow}>
+          <Badge
+            label={syncStatus.state === 'synced' ? 'CLOUD SYNCED' : 'OFFLINE READY'}
+            color={syncStatus.state === 'synced' ? colors.success : colors.info}
+            bgColor={syncStatus.state === 'synced' ? colors.successSoft : colors.infoSoft}
+          />
+          {projects.length === 0 && (
+            <Pressable onPress={resetDemoProject}>
+              <Text style={styles.linkText}>Load Demo Shoot</Text>
+            </Pressable>
+          )}
+        </View>
+
+        {projects.map((proj) => {
+          const stats = getProjectStats(proj);
+          const isCurrent = activeProject?.id === proj.id;
+          return (
+            <Pressable
+              key={proj.id}
+              onPress={() => {
+                selectProject(proj.id);
+                setViewingProjectId(proj.id);
+              }}
+              style={[styles.projectCard, isCurrent && styles.projectCardActive]}
+            >
+              <View style={styles.rowBetween}>
+                <Text style={styles.projectTitle}>{proj.name}</Text>
+                <Pressable
+                  onPress={() => deleteProject(proj.id)}
+                  hitSlop={10}
+                  style={{ padding: 4 }}
+                >
+                  <Ionicons name="trash-outline" size={17} color={colors.textMuted} />
+                </Pressable>
+              </View>
+              <Text style={styles.projectMeta}>
+                {proj.shootDate} • {proj.scenes.length} Scenes • {stats.shotCount} Shots
+              </Text>
+              <Text style={styles.projectMeta}>
+                VFX Sup: {proj.vfxSupervisor || '—'} • {proj.location || 'On Location'}
+              </Text>
+              <View style={styles.shotFooter}>
+                <View style={{ flex: 1 }}>
+                  <ProgressBar
+                    percent={stats.percent}
+                    color={stats.criticalRemaining > 0 ? colors.accent : colors.success}
+                  />
+                </View>
+                <Text style={styles.pctLabel}>{stats.percent}%</Text>
+                {stats.criticalRemaining > 0 && (
+                  <Badge
+                    label={`${stats.criticalRemaining} CRIT`}
+                    color={colors.danger}
+                    bgColor={colors.dangerSoft}
+                  />
+                )}
+              </View>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+
+      <FormModal
+        visible={showNewProj}
+        title="New VFX Shoot Project"
+        onClose={() => setShowNewProj(false)}
+      >
+        <Text style={styles.inputLabel}>Project / Unit Name</Text>
+        <TextInput
+          style={styles.input}
+          placeholder="e.g. Project HORIZON — Unit A"
+          placeholderTextColor={colors.textMuted}
+          value={projName}
+          onChangeText={setProjName}
+        />
+        <Text style={styles.inputLabel}>Production Code</Text>
+        <TextInput
+          style={styles.input}
+          placeholder="e.g. HRZ-2026"
+          placeholderTextColor={colors.textMuted}
+          value={projCode}
+          onChangeText={setProjCode}
+        />
+        <Text style={styles.inputLabel}>VFX Supervisor</Text>
+        <TextInput
+          style={styles.input}
+          placeholder="Supervisor name"
+          placeholderTextColor={colors.textMuted}
+          value={projSup}
+          onChangeText={setProjSup}
+        />
+        <Text style={styles.inputLabel}>Director</Text>
+        <TextInput
+          style={styles.input}
+          placeholder="Director name"
+          placeholderTextColor={colors.textMuted}
+          value={projDirector}
+          onChangeText={setProjDirector}
+        />
+        <Text style={styles.inputLabel}>Location / Stage</Text>
+        <TextInput
+          style={styles.input}
+          placeholder="e.g. Stage 2 / Downtown"
+          placeholderTextColor={colors.textMuted}
+          value={projLocation}
+          onChangeText={setProjLocation}
+        />
+        <Pressable onPress={handleCreateProject} style={styles.submitBtn}>
+          <Text style={styles.submitBtnText}>Create Project</Text>
+        </Pressable>
+      </FormModal>
+    </View>
+  );
+};
+
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: colors.bg },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  brandTitle: {
+    color: colors.accent,
+    fontSize: 20,
+    fontWeight: '800',
+    letterSpacing: 1.2,
+  },
+  brandSub: { color: colors.textSecondary, fontSize: 12 },
+  topBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  backBtn: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  backText: { color: colors.accent, fontSize: 15, fontWeight: '600' },
+  primarySmallBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: colors.accent,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: radii.pill,
+  },
+  primarySmallBtnText: { color: '#0B0E14', fontSize: 13, fontWeight: '700' },
+  scrollContent: { padding: spacing.lg, gap: spacing.md, paddingBottom: 40 },
+  syncPillRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  linkText: { color: colors.accent, fontSize: 13, fontWeight: '600' },
+  projectCard: {
+    backgroundColor: colors.surface,
+    borderRadius: radii.lg,
+    padding: spacing.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    gap: 6,
+  },
+  projectCardActive: { borderColor: colors.accent },
+  projectTitle: { color: colors.textPrimary, fontSize: 17, fontWeight: '700', flex: 1 },
+  projectMeta: { color: colors.textSecondary, fontSize: 13 },
+  heroCard: {
+    backgroundColor: colors.surface,
+    borderRadius: radii.lg,
+    padding: spacing.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    gap: 6,
+  },
+  heroTitle: { color: colors.textPrimary, fontSize: 18, fontWeight: '800', flex: 1 },
+  heroSub: { color: colors.textSecondary, fontSize: 13 },
+  kpiRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 4 },
+  kpiText: { color: colors.textPrimary, fontSize: 13, fontWeight: '600' },
+  critCountText: { color: colors.danger, fontSize: 13, fontWeight: '700' },
+  filterBar: { gap: spacing.sm },
+  searchInput: {
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radii.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 10,
+    color: colors.textPrimary,
+    fontSize: 14,
+  },
+  pillRow: { flexDirection: 'row' },
+  filterPill: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: radii.pill,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    marginRight: 8,
+  },
+  filterPillActive: { backgroundColor: colors.accentSoft, borderColor: colors.accent },
+  filterPillText: { color: colors.textSecondary, fontSize: 11, fontWeight: '700' },
+  filterPillTextActive: { color: colors.accent },
+  sceneCard: {
+    backgroundColor: colors.surface,
+    borderRadius: radii.lg,
+    padding: spacing.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    gap: spacing.sm,
+  },
+  sceneHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  sceneTitle: { color: colors.textPrimary, fontSize: 15, fontWeight: '700' },
+  sceneMeta: { color: colors.textSecondary, fontSize: 12 },
+  addShotBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: radii.pill,
+    backgroundColor: colors.accentSoft,
+  },
+  addShotText: { color: colors.accent, fontSize: 12, fontWeight: '700' },
+  emptyText: { color: colors.textMuted, fontSize: 13, fontStyle: 'italic' },
+  shotCard: {
+    backgroundColor: colors.surfaceElevated,
+    borderRadius: radii.md,
+    padding: spacing.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    gap: 6,
+  },
+  shotCardActive: { borderColor: colors.accent },
+  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  rowCenter: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  shotCode: { color: colors.textPrimary, fontSize: 15, fontWeight: '700' },
+  slateLabel: { color: colors.accent, fontSize: 12, fontWeight: '600' },
+  shotDesc: { color: colors.textSecondary, fontSize: 13 },
+  camSummary: { color: colors.info, fontSize: 12, fontWeight: '600' },
+  tagRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  shotFooter: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4 },
+  pctLabel: { color: colors.textPrimary, fontSize: 12, fontWeight: '700', width: 34 },
+  inputLabel: { color: colors.textSecondary, fontSize: 12, fontWeight: '600' },
+  input: {
+    backgroundColor: colors.surfaceElevated,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radii.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 10,
+    color: colors.textPrimary,
+    fontSize: 14,
+  },
+  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  choiceChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: radii.pill,
+    backgroundColor: colors.surfaceElevated,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  choiceChipActive: { backgroundColor: colors.accentSoft, borderColor: colors.accent },
+  choiceChipText: { color: colors.textSecondary, fontSize: 12, fontWeight: '600' },
+  choiceChipTextActive: { color: colors.accent },
+  presetCard: {
+    padding: spacing.md,
+    borderRadius: radii.md,
+    backgroundColor: colors.surfaceElevated,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  presetCardActive: { borderColor: colors.accent, backgroundColor: colors.accentSoft },
+  presetTitle: { color: colors.textPrimary, fontSize: 14, fontWeight: '700' },
+  presetDesc: { color: colors.textSecondary, fontSize: 12, marginTop: 2 },
+  submitBtn: {
+    backgroundColor: colors.accent,
+    borderRadius: radii.md,
+    paddingVertical: 13,
+    alignItems: 'center',
+    marginTop: spacing.sm,
+  },
+  submitBtnText: { color: '#0B0E14', fontSize: 15, fontWeight: '800' },
+});

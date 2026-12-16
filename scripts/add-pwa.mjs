@@ -1,0 +1,126 @@
+import fs from 'node:fs';
+import path from 'node:path';
+
+const distDir = path.resolve('dist');
+const assetsDir = path.resolve('assets');
+
+fs.copyFileSync(path.join(assetsDir, 'pwa-icon-192.png'), path.join(distDir, 'icon-192.png'));
+fs.copyFileSync(path.join(assetsDir, 'pwa-icon-512.png'), path.join(distDir, 'icon-512.png'));
+fs.copyFileSync(path.join(assetsDir, 'pwa-icon-512.png'), path.join(distDir, 'apple-touch-icon.png'));
+
+const manifest = {
+  name: 'VFX Slate — On-Set VFX Checklist',
+  short_name: 'VFX Slate',
+  description: 'On-set VFX supervision, HDRI, subject angles, and 3DGS capture checklist.',
+  start_url: '/',
+  scope: '/',
+  display: 'standalone',
+  orientation: 'portrait',
+  background_color: '#0B0E14',
+  theme_color: '#0B0E14',
+  icons: [
+    { src: '/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any maskable' },
+    { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' },
+  ],
+};
+
+fs.writeFileSync(path.join(distDir, 'manifest.json'), JSON.stringify(manifest, null, 2));
+
+function walk(dir) {
+  const out = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      out.push(...walk(full));
+    } else {
+      const rel = '/' + path.relative(distDir, full).replace(/\\/g, '/');
+      if (rel !== '/sw.js') out.push(rel);
+    }
+  }
+  return out;
+}
+
+const precacheUrls = Array.from(new Set(['/', ...walk(distDir)]));
+const cacheName = `vfx-slate-v${Date.now()}`;
+
+const swCode = `const CACHE_NAME = '${cacheName}';
+const PRECACHE_URLS = ${JSON.stringify(precacheUrls, null, 2)};
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(PRECACHE_URLS)).then(() => self.skipWaiting())
+  );
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys().then((keys) =>
+      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+    ).then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+
+  event.respondWith(
+    caches.match(req).then((cached) => {
+      if (cached) return cached;
+      return fetch(req)
+        .then((res) => {
+          if (res && res.status === 200) {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
+          }
+          return res;
+        })
+        .catch(() => {
+          if (req.mode === 'navigate') {
+            return caches.match('/index.html');
+          }
+          return new Response('Offline', { status: 503 });
+        });
+    })
+  );
+});
+`;
+
+fs.writeFileSync(path.join(distDir, 'sw.js'), swCode);
+
+const indexPath = path.join(distDir, 'index.html');
+let html = fs.readFileSync(indexPath, 'utf8');
+html = html.replace(
+  /<meta name="viewport"[^>]*>/i,
+  '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />'
+);
+
+const pwaHeadTags = `
+    <meta name="theme-color" content="#0B0E14" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="VFX Slate" />
+    <link rel="manifest" href="/manifest.json" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />`;
+
+html = html.replace('</head>', `${pwaHeadTags}\n  </head>`);
+html = html.replace(
+  'html,\n      body {',
+  'html,\n      body {\n        background-color: #0B0E14;'
+);
+
+const swScript = `
+    <script>
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', function () {
+          navigator.serviceWorker.register('/sw.js').catch(function () {});
+        });
+      }
+    </script>`;
+
+html = html.replace('</body>', `${swScript}\n  </body>`);
+fs.writeFileSync(indexPath, html);
+
+console.log('PWA assets generated:', precacheUrls.length, 'cached files');

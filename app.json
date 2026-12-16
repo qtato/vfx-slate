@@ -1,0 +1,35 @@
+{
+  "expo": {
+    "name": "VFX Slate",
+    "slug": "vfx-slate",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/pwa-icon-512.png",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#0B0E14",
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#0B0E14",
+        "foregroundImage": "./assets/pwa-icon-512.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "bundler": "metro",
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-sharing",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow VFX Slate to access your photo library to attach slate, HDRI, and subject reference media.",
+          "cameraPermission": "Allow VFX Slate to use the camera to capture on-set slates, lighting spheres, and 3DGS reference."
+        }
+      ]
+    ]
+  }
+}
