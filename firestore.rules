@@ -32,7 +32,7 @@ service cloud.firestore {
           'id', 'ownerUid', 'ownerName', 'ownerEmail',
           'memberUids', 'members', 'shareCode', 'name', 'scenes', 'updatedAt',
           'productionCode', 'director', 'vfxSupervisor', 'shootDate',
-          'location', 'notes', 'lastEditedBy'
+          'location', 'notes', 'lastEditedBy', 'deleted'
         ])
         && data.id == projectId
         && isValidString(data.id, 1, 128)
@@ -55,7 +55,8 @@ service cloud.firestore {
         && isOptionalString(data, 'shootDate', 64)
         && isOptionalString(data, 'location', 200)
         && isOptionalString(data, 'notes', 10000)
-        && isOptionalString(data, 'lastEditedBy', 200);
+        && (!('lastEditedBy' in data) || data.lastEditedBy == null || (data.lastEditedBy is map && data.lastEditedBy.keys().hasOnly(['uid', 'name', 'email'])))
+        && (!('deleted' in data) || data.deleted is bool);
     }
 
     function isValidShareCode(data, code) {
@@ -85,8 +86,14 @@ service cloud.firestore {
         && request.resource.data.id == resource.data.id;
       let nonOwnerRestrictions = isOwner || (
         request.resource.data.shareCode == resource.data.shareCode
-        && resource.data.memberUids.toSet().difference(request.resource.data.memberUids.toSet()).hasOnly([request.auth.uid])
-        && resource.data.members.diff(request.resource.data.members).removedKeys().hasOnly([request.auth.uid])
+        && (
+          (request.resource.data.memberUids == resource.data.memberUids
+            && request.resource.data.members == resource.data.members)
+          || (request.resource.data.memberUids.size() == resource.data.memberUids.size() - 1
+            && !(request.auth.uid in request.resource.data.memberUids)
+            && resource.data.memberUids.toSet().difference(request.resource.data.memberUids.toSet()).hasOnly([request.auth.uid])
+            && resource.data.members.diff(request.resource.data.members).affectedKeys().hasOnly([request.auth.uid]))
+        )
       );
       return request.auth.uid in resource.data.memberUids
         && preservesCore

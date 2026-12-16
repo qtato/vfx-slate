@@ -1,12 +1,12 @@
-// Paste your Firebase Web App config here (from Firebase Console -> Project Settings -> Your Apps -> Web)
-// or set EXPO_PUBLIC_FIREBASE_* environment variables.
+// Firebase Web App configuration for VFX Slate
 export const FIREBASE_CONFIG = {
-  apiKey: process.env.EXPO_PUBLIC_FIREBASE_API_KEY || '',
-  authDomain: process.env.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN || '',
-  projectId: process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID || '',
-  storageBucket: process.env.EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET || '',
-  messagingSenderId: process.env.EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID || '',
-  appId: process.env.EXPO_PUBLIC_FIREBASE_APP_ID || '',
+  apiKey: process.env.EXPO_PUBLIC_FIREBASE_API_KEY || 'AIzaSyAxwVyR-gx1U3lgCGt0-jnrjBT3feMhxOQ',
+  authDomain: process.env.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN || 'vfx-slate.firebaseapp.com',
+  projectId: process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID || 'vfx-slate',
+  storageBucket: process.env.EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET || 'vfx-slate.firebasestorage.app',
+  messagingSenderId: process.env.EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID || '374429384868',
+  appId: process.env.EXPO_PUBLIC_FIREBASE_APP_ID || '1:374429384868:web:869d59bf11fa4b45376631',
+  measurementId: 'G-H6NLWFMK85',
 };
 
 export function isFirebaseConfigured(): boolean {
