@@ -1,4 +1,4 @@
-const CACHE_NAME = 'vfx-slate-v1797406494833';
+const CACHE_NAME = 'vfx-slate-v1797407328682';
 const PRECACHE_URLS = [
   "/vfx-slate/",
   "/vfx-slate/apple-touch-icon.png",
@@ -27,7 +27,7 @@ const PRECACHE_URLS = [
   "/vfx-slate/index.html",
   "/vfx-slate/manifest.json",
   "/vfx-slate/metadata.json",
-  "/vfx-slate/_expo/static/js/web/index-c25fcb6f2c10cb6a950634f075f5016a.js"
+  "/vfx-slate/_expo/static/js/web/index-88fd5a7b200d0c4bfe55caa51c79c265.js"
 ];
 
 self.addEventListener('install', (event) => {
@@ -51,6 +51,21 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/__/')) return;
 
+  if (req.mode === 'navigate' || url.pathname === '/vfx-slate' || url.pathname === '/vfx-slate/' || url.pathname === '/vfx-slate/index.html') {
+    event.respondWith(
+      fetch(req)
+        .then((res) => {
+          if (res && res.status === 200) {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put('/vfx-slate/index.html', copy));
+          }
+          return res;
+        })
+        .catch(() => caches.match('/vfx-slate/index.html'))
+    );
+    return;
+  }
+
   event.respondWith(
     caches.match(req).then((cached) => {
       if (cached) return cached;
@@ -62,12 +77,7 @@ self.addEventListener('fetch', (event) => {
           }
           return res;
         })
-        .catch(() => {
-          if (req.mode === 'navigate') {
-            return caches.match('/vfx-slate/index.html');
-          }
-          return new Response('Offline', { status: 503 });
-        });
+        .catch(() => new Response('Offline', { status: 503 }));
     })
   );
 });
