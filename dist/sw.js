@@ -1,4 +1,4 @@
-const CACHE_NAME = 'vfx-slate-v1797396765691';
+const CACHE_NAME = 'vfx-slate-v1797397394885';
 const PRECACHE_URLS = [
   "/vfx-slate/",
   "/vfx-slate/apple-touch-icon.png",

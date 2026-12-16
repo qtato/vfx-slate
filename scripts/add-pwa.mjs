@@ -97,7 +97,7 @@ const indexPath = path.join(distDir, 'index.html');
 let html = fs.readFileSync(indexPath, 'utf8');
 html = html.replace(
   /<meta name="viewport"[^>]*>/i,
-  '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />'
+  '<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no, viewport-fit=cover" />'
 );
 
 const pwaHeadTags = `
@@ -106,7 +106,17 @@ const pwaHeadTags = `
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="VFX Slate" />
     <link rel="manifest" href="${BASE}/manifest.json" />
-    <link rel="apple-touch-icon" href="${BASE}/apple-touch-icon.png" />`;
+    <link rel="apple-touch-icon" href="${BASE}/apple-touch-icon.png" />
+    <style id="no-zoom">
+      html, body {
+        touch-action: manipulation;
+        -webkit-text-size-adjust: 100%;
+        overscroll-behavior: none;
+      }
+      input, textarea, select {
+        font-size: 16px !important;
+      }
+    </style>`;
 
 html = html.replace('</head>', `${pwaHeadTags}\n  </head>`);
 html = html.replace(
@@ -116,6 +126,12 @@ html = html.replace(
 
 const swScript = `
     <script>
+      ['gesturestart', 'gesturechange', 'gestureend'].forEach(function (evt) {
+        document.addEventListener(evt, function (e) { e.preventDefault(); }, { passive: false });
+      });
+      document.addEventListener('touchmove', function (e) {
+        if (e.touches && e.touches.length > 1) { e.preventDefault(); }
+      }, { passive: false });
       if ('serviceWorker' in navigator) {
         window.addEventListener('load', function () {
           navigator.serviceWorker.register('${BASE}/sw.js').catch(function () {});
