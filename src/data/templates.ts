@@ -304,12 +304,8 @@ export function makeId(prefix = 'id'): string {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 }
 
-export function createChecklistFromTemplate(template: ShotTemplateType): ChecklistItem[] {
-  const preset =
-    SHOT_TEMPLATE_PRESETS.find((p) => p.id === template) || SHOT_TEMPLATE_PRESETS[0];
-  const allowed = new Set(preset.itemKeys);
-
-  return ALL_TEMPLATE_ITEMS.filter((item) => allowed.has(item.key)).map((def) => ({
+export function createChecklistItemFromDef(def: TemplateItemDef): ChecklistItem {
+  return {
     id: makeId('chk'),
     category: def.category,
     title: def.title,
@@ -318,7 +314,26 @@ export function createChecklistFromTemplate(template: ShotTemplateType): Checkli
     critical: def.critical,
     notApplicable: false,
     note: '',
-  }));
+  };
+}
+
+export function createChecklistFromCategories(
+  categories: ChecklistCategory[]
+): ChecklistItem[] {
+  const allowed = new Set(categories);
+  return ALL_TEMPLATE_ITEMS.filter((item) => allowed.has(item.category)).map(
+    createChecklistItemFromDef
+  );
+}
+
+export function createChecklistFromTemplate(template: ShotTemplateType): ChecklistItem[] {
+  const preset =
+    SHOT_TEMPLATE_PRESETS.find((p) => p.id === template) || SHOT_TEMPLATE_PRESETS[0];
+  const allowed = new Set(preset.itemKeys);
+
+  return ALL_TEMPLATE_ITEMS.filter((item) => allowed.has(item.key)).map(
+    createChecklistItemFromDef
+  );
 }
 
 export function createDemoProject(): Project {

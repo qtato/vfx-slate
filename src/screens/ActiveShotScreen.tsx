@@ -11,6 +11,7 @@ import {
 import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
 import { useVfxStore } from '../context/VfxStoreContext';
+import { ALL_TEMPLATE_ITEMS } from '../data/templates';
 import { CATEGORY_META, CATEGORY_ORDER, colors, radii, spacing } from '../theme/colors';
 import { getShotStats } from '../utils/exportReport';
 import { Badge } from '../components/Badge';
@@ -33,6 +34,8 @@ export const ActiveShotScreen: React.FC = () => {
     updateChecklistNote,
     addCustomChecklistItem,
     deleteChecklistItem,
+    toggleStandardChecklistItem,
+    toggleChecklistCategoryOnActiveShot,
   } = useVfxStore();
 
   const [categoryFilter, setCategoryFilter] = useState<
@@ -41,6 +44,7 @@ export const ActiveShotScreen: React.FC = () => {
   const [expandedNoteId, setExpandedNoteId] = useState<string | null>(null);
   const [showPicker, setShowPicker] = useState(false);
   const [showAddCheck, setShowAddCheck] = useState(false);
+  const [showCustomize, setShowCustomize] = useState(false);
 
   const [customTitle, setCustomTitle] = useState('');
   const [customSub, setCustomSub] = useState('');
@@ -372,18 +376,17 @@ export const ActiveShotScreen: React.FC = () => {
                             N/A
                           </Text>
                         </Pressable>
-                        {item.custom && (
-                          <Pressable
-                            onPress={() => deleteChecklistItem(item.id)}
-                            style={styles.iconBtn}
-                          >
-                            <Ionicons
-                              name="trash-outline"
-                              size={15}
-                              color={colors.textMuted}
-                            />
-                          </Pressable>
-                        )}
+                        <Pressable
+                          onPress={() => deleteChecklistItem(item.id)}
+                          style={styles.iconBtn}
+                          hitSlop={6}
+                        >
+                          <Ionicons
+                            name="trash-outline"
+                            size={15}
+                            color={colors.textMuted}
+                          />
+                        </Pressable>
                       </View>
                     </View>
 
@@ -403,10 +406,24 @@ export const ActiveShotScreen: React.FC = () => {
           );
         })}
 
-        <Pressable onPress={() => setShowAddCheck(true)} style={styles.addCustomBtn}>
-          <Ionicons name="add-circle-outline" size={18} color={colors.accent} />
-          <Text style={styles.addCustomText}>Add Custom On-Set / Post Check</Text>
-        </Pressable>
+        <View style={styles.bottomActionsRow}>
+          <Pressable
+            onPress={() => setShowCustomize(true)}
+            style={[styles.addCustomBtn, { flex: 1, borderColor: colors.info, backgroundColor: colors.infoSoft }]}
+          >
+            <Ionicons name="options-outline" size={18} color={colors.info} />
+            <Text style={[styles.addCustomText, { color: colors.info }]}>
+              Customize Checks
+            </Text>
+          </Pressable>
+          <Pressable
+            onPress={() => setShowAddCheck(true)}
+            style={[styles.addCustomBtn, { flex: 1 }]}
+          >
+            <Ionicons name="add-circle-outline" size={18} color={colors.accent} />
+            <Text style={styles.addCustomText}>Custom Check</Text>
+          </Pressable>
+        </View>
       </ScrollView>
 
       <ShotPickerModal visible={showPicker} onClose={() => setShowPicker(false)} />
@@ -465,6 +482,69 @@ export const ActiveShotScreen: React.FC = () => {
         <Pressable onPress={handleAddCustom} style={styles.submitBtn}>
           <Text style={styles.submitBtnText}>Add to Shot Checklist</Text>
         </Pressable>
+      </FormModal>
+
+      <FormModal
+        visible={showCustomize}
+        title="Customize Shot Checks"
+        onClose={() => setShowCustomize(false)}
+      >
+        <Text style={styles.inputLabel}>Toggle Entire Categories</Text>
+        <View style={styles.chipWrap}>
+          {CATEGORY_ORDER.map((cat) => {
+            const count = activeShot.checklist.filter((c) => c.category === cat).length;
+            const active = count > 0;
+            return (
+              <Pressable
+                key={cat}
+                onPress={() => toggleChecklistCategoryOnActiveShot(cat)}
+                style={[styles.chip, active && styles.chipActive]}
+              >
+                <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                  {CATEGORY_META[cat].shortLabel} ({count})
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        <Text style={[styles.inputLabel, { marginTop: 6 }]}>
+          Add / Remove Individual Checks
+        </Text>
+        {CATEGORY_ORDER.map((cat) => {
+          const defs = ALL_TEMPLATE_ITEMS.filter((d) => d.category === cat);
+          return (
+            <View key={cat} style={styles.customCatGroup}>
+              <Text style={[styles.customCatTitle, { color: CATEGORY_META[cat].color }]}>
+                {CATEGORY_META[cat].label}
+              </Text>
+              {defs.map((def) => {
+                const included = activeShot.checklist.some((c) => c.title === def.title);
+                return (
+                  <Pressable
+                    key={def.key}
+                    onPress={() => toggleStandardChecklistItem(def.key)}
+                    style={styles.customCheckRow}
+                  >
+                    <Ionicons
+                      name={included ? 'checkbox' : 'square-outline'}
+                      size={20}
+                      color={included ? colors.success : colors.textMuted}
+                    />
+                    <Text
+                      style={[
+                        styles.customCheckLabel,
+                        !included && { color: colors.textMuted },
+                      ]}
+                    >
+                      {def.title}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          );
+        })}
       </FormModal>
     </View>
   );
@@ -606,6 +686,7 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
     fontSize: 13,
   },
+  bottomActionsRow: { flexDirection: 'row', gap: spacing.sm },
   addCustomBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -618,7 +699,18 @@ const styles = StyleSheet.create({
     borderColor: colors.accent,
     backgroundColor: colors.accentSoft,
   },
-  addCustomText: { color: colors.accent, fontSize: 14, fontWeight: '700' },
+  addCustomText: { color: colors.accent, fontSize: 13, fontWeight: '700' },
+  customCatGroup: { gap: 6, marginTop: 6 },
+  customCatTitle: { fontSize: 12, fontWeight: '800', textTransform: 'uppercase' },
+  customCheckRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 6,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border + '55',
+  },
+  customCheckLabel: { color: colors.textPrimary, fontSize: 13, fontWeight: '600', flex: 1 },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   rowCenter: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   inputLabel: { color: colors.textSecondary, fontSize: 12, fontWeight: '600' },

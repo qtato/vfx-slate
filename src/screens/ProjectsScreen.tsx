@@ -16,8 +16,8 @@ import { FormModal } from '../components/FormModal';
 import { JoinCodeModal } from '../components/JoinCodeModal';
 import { ProgressBar } from '../components/ProgressBar';
 import { ShareProjectModal } from '../components/ShareProjectModal';
-import { colors, radii, spacing } from '../theme/colors';
-import type { Scene, ShotStatus, ShotTemplateType } from '../types/vfx';
+import { CATEGORY_META, CATEGORY_ORDER, colors, radii, spacing } from '../theme/colors';
+import type { ChecklistCategory, Scene, Shot, ShotStatus, ShotTemplateType } from '../types/vfx';
 
 interface ProjectsScreenProps {
   onOpenShot: () => void;
@@ -39,7 +39,12 @@ export const ProjectsScreen: React.FC<ProjectsScreenProps> = ({ onOpenShot }) =>
     addProject,
     deleteProject,
     addScene,
+    updateScene,
+    reorderScene,
+    deleteScene,
     addShot,
+    updateShotInfo,
+    deleteShot,
     resetDemoProject,
     user,
     firebaseConfigured,
@@ -61,20 +66,34 @@ export const ProjectsScreen: React.FC<ProjectsScreenProps> = ({ onOpenShot }) =>
   const [projSup, setProjSup] = useState('');
   const [projLocation, setProjLocation] = useState('');
 
-  // New Scene Modal
+  // New / Edit Scene Modal
   const [showNewScene, setShowNewScene] = useState(false);
+  const [editingSceneId, setEditingSceneId] = useState<string | null>(null);
   const [scNum, setScNum] = useState('');
   const [scTitle, setScTitle] = useState('');
+  const [scLocation, setScLocation] = useState('');
+  const [scNotes, setScNotes] = useState('');
   const [scIntExt, setScIntExt] = useState<Scene['intExt']>('EXT');
   const [scTod, setScTod] = useState<Scene['timeOfDay']>('DAY');
+  const [addStarterShot, setAddStarterShot] = useState(true);
+  const [starterCats, setStarterCats] = useState<ChecklistCategory[]>([...CATEGORY_ORDER]);
 
-  // New Shot Modal
+  // New / Edit Shot Modal
   const [shotModalSceneId, setShotModalSceneId] = useState<string | null>(null);
+  const [editingShotTarget, setEditingShotTarget] = useState<{ sceneId: string; shotId: string } | null>(null);
   const [shCode, setShCode] = useState('SH 010');
   const [shSlate, setShSlate] = useState('');
   const [shDesc, setShDesc] = useState('');
   const [shTemplate, setShTemplate] = useState<ShotTemplateType>('full_vfx_3dgs');
   const [shTags, setShTags] = useState<string[]>(['HDRI', '3DGS']);
+  const [shCats, setShCats] = useState<ChecklistCategory[]>([...CATEGORY_ORDER]);
+
+  // Delete Confirmation Modal
+  const [confirmDelete, setConfirmDelete] = useState<
+    | { type: 'scene'; sceneId: string; label: string }
+    | { type: 'shot'; sceneId: string; shotId: string; label: string }
+    | null
+  >(null);
 
   const currentProject = useMemo(
     () => projects.find((p) => p.id === viewingProjectId) || null,
@@ -99,34 +118,111 @@ export const ProjectsScreen: React.FC<ProjectsScreenProps> = ({ onOpenShot }) =>
     setViewingProjectId(id);
   };
 
-  const handleCreateScene = () => {
-    if (!currentProject) return;
-    addScene(currentProject.id, {
-      sceneNumber: scNum || '01',
-      title: scTitle || 'New Scene',
-      intExt: scIntExt,
-      timeOfDay: scTod,
-      location: currentProject.location,
-    });
+  const openAddSceneModal = () => {
+    setEditingSceneId(null);
     setScNum('');
     setScTitle('');
-    setShowNewScene(false);
+    setScLocation(currentProject?.location || '');
+    setScNotes('');
+    setScIntExt('EXT');
+    setScTod('DAY');
+    setAddStarterShot(true);
+    setStarterCats([...CATEGORY_ORDER]);
+    setShowNewScene(true);
   };
 
-  const handleCreateShot = () => {
+  const openEditSceneModal = (scene: Scene) => {
+    setEditingSceneId(scene.id);
+    setScNum(scene.sceneNumber);
+    setScTitle(scene.title);
+    setScLocation(scene.location);
+    setScNotes(scene.notes);
+    setScIntExt(scene.intExt);
+    setScTod(scene.timeOfDay);
+    setShowNewScene(true);
+  };
+
+  const handleSaveScene = () => {
+    if (!currentProject) return;
+    if (editingSceneId) {
+      updateScene(currentProject.id, editingSceneId, {
+        sceneNumber: scNum || '01',
+        title: scTitle || 'Scene',
+        intExt: scIntExt,
+        timeOfDay: scTod,
+        location: scLocation,
+        notes: scNotes,
+      });
+    } else {
+      addScene(currentProject.id, {
+        sceneNumber: scNum || '01',
+        title: scTitle || 'New Scene',
+        intExt: scIntExt,
+        timeOfDay: scTod,
+        location: scLocation || currentProject.location,
+        notes: scNotes,
+        starterShotCategories: addStarterShot ? starterCats : undefined,
+      });
+    }
+    setShowNewScene(false);
+    setEditingSceneId(null);
+  };
+
+  const openAddShotModal = (sceneId: string) => {
+    setEditingShotTarget(null);
+    setShCode('SH 010');
+    setShSlate('');
+    setShDesc('');
+    setShTemplate('full_vfx_3dgs');
+    setShTags(['HDRI', '3DGS']);
+    setShCats([...CATEGORY_ORDER]);
+    setShotModalSceneId(sceneId);
+  };
+
+  const openEditShotModal = (sceneId: string, shot: Shot) => {
+    setEditingShotTarget({ sceneId, shotId: shot.id });
+    setShCode(shot.shotCode);
+    setShSlate(shot.slateNumber);
+    setShDesc(shot.description);
+    setShTags(shot.vfxTags);
+    setShotModalSceneId(sceneId);
+  };
+
+  const handleSaveShot = () => {
     if (!currentProject || !shotModalSceneId) return;
+    if (editingShotTarget) {
+      updateShotInfo(currentProject.id, editingShotTarget.sceneId, editingShotTarget.shotId, {
+        shotCode: shCode || 'SH 010',
+        slateNumber: shSlate,
+        description: shDesc,
+        vfxTags: shTags,
+      });
+      setShotModalSceneId(null);
+      setEditingShotTarget(null);
+      return;
+    }
     addShot(currentProject.id, shotModalSceneId, {
       shotCode: shCode || 'SH 010',
       description: shDesc,
       slateNumber: shSlate,
       vfxTags: shTags,
       templateType: shTemplate,
+      selectedCategories: shCats,
     });
     setShotModalSceneId(null);
     setShCode('SH 020');
     setShSlate('');
     setShDesc('');
     onOpenShot();
+  };
+
+  const toggleCat = (
+    cat: ChecklistCategory,
+    setter: React.Dispatch<React.SetStateAction<ChecklistCategory[]>>
+  ) => {
+    setter((prev) =>
+      prev.includes(cat) ? prev.filter((c) => c !== cat) : [...prev, cat]
+    );
   };
 
   const toggleTag = (tag: string) => {
@@ -157,7 +253,7 @@ export const ProjectsScreen: React.FC<ProjectsScreenProps> = ({ onOpenShot }) =>
               <Text style={styles.addShotText}>Share</Text>
             </Pressable>
             <Pressable
-              onPress={() => setShowNewScene(true)}
+              onPress={openAddSceneModal}
               style={styles.primarySmallBtn}
             >
               <Ionicons name="add" size={16} color="#0B0E14" />
@@ -253,14 +349,55 @@ export const ProjectsScreen: React.FC<ProjectsScreenProps> = ({ onOpenShot }) =>
                     <Text style={styles.sceneMeta}>
                       {scene.intExt} • {scene.timeOfDay} • {scene.location || 'Set'}
                     </Text>
+                    {scene.notes ? (
+                      <Text style={styles.sceneNotesPreview} numberOfLines={1}>
+                        {scene.notes}
+                      </Text>
+                    ) : null}
                   </View>
-                  <Pressable
-                    onPress={() => setShotModalSceneId(scene.id)}
-                    style={styles.addShotBtn}
-                  >
-                    <Ionicons name="add" size={16} color={colors.accent} />
-                    <Text style={styles.addShotText}>Shot</Text>
-                  </Pressable>
+                  <View style={styles.sceneActions}>
+                    <Pressable
+                      onPress={() => reorderScene(currentProject.id, scene.id, 'up')}
+                      hitSlop={6}
+                      style={styles.iconActionBtn}
+                    >
+                      <Ionicons name="chevron-up" size={16} color={colors.textSecondary} />
+                    </Pressable>
+                    <Pressable
+                      onPress={() => reorderScene(currentProject.id, scene.id, 'down')}
+                      hitSlop={6}
+                      style={styles.iconActionBtn}
+                    >
+                      <Ionicons name="chevron-down" size={16} color={colors.textSecondary} />
+                    </Pressable>
+                    <Pressable
+                      onPress={() => openEditSceneModal(scene)}
+                      hitSlop={6}
+                      style={styles.iconActionBtn}
+                    >
+                      <Ionicons name="create-outline" size={16} color={colors.textSecondary} />
+                    </Pressable>
+                    <Pressable
+                      onPress={() =>
+                        setConfirmDelete({
+                          type: 'scene',
+                          sceneId: scene.id,
+                          label: `SC ${scene.sceneNumber} — ${scene.title}`,
+                        })
+                      }
+                      hitSlop={6}
+                      style={styles.iconActionBtn}
+                    >
+                      <Ionicons name="trash-outline" size={16} color={colors.danger} />
+                    </Pressable>
+                    <Pressable
+                      onPress={() => openAddShotModal(scene.id)}
+                      style={styles.addShotBtn}
+                    >
+                      <Ionicons name="add" size={16} color={colors.accent} />
+                      <Text style={styles.addShotText}>Shot</Text>
+                    </Pressable>
+                  </View>
                 </View>
 
                 {filteredShots.length === 0 ? (
@@ -298,11 +435,38 @@ export const ProjectsScreen: React.FC<ProjectsScreenProps> = ({ onOpenShot }) =>
                               </Text>
                             ) : null}
                           </View>
-                          <Badge
-                            label={stMeta.label}
-                            color={stMeta.color}
-                            bgColor={stMeta.bg}
-                          />
+                          <View style={styles.rowCenter}>
+                            <Badge
+                              label={stMeta.label}
+                              color={stMeta.color}
+                              bgColor={stMeta.bg}
+                            />
+                            <Pressable
+                              onPress={(e) => {
+                                e.stopPropagation?.();
+                                openEditShotModal(scene.id, shot);
+                              }}
+                              hitSlop={6}
+                              style={{ padding: 3 }}
+                            >
+                              <Ionicons name="create-outline" size={15} color={colors.textSecondary} />
+                            </Pressable>
+                            <Pressable
+                              onPress={(e) => {
+                                e.stopPropagation?.();
+                                setConfirmDelete({
+                                  type: 'shot',
+                                  sceneId: scene.id,
+                                  shotId: shot.id,
+                                  label: `${shot.shotCode} (SC ${scene.sceneNumber})`,
+                                });
+                              }}
+                              hitSlop={6}
+                              style={{ padding: 3 }}
+                            >
+                              <Ionicons name="trash-outline" size={15} color={colors.danger} />
+                            </Pressable>
+                          </View>
                         </View>
 
                         <Text style={styles.shotDesc} numberOfLines={2}>
@@ -352,8 +516,11 @@ export const ProjectsScreen: React.FC<ProjectsScreenProps> = ({ onOpenShot }) =>
 
         <FormModal
           visible={showNewScene}
-          title="Add Scene"
-          onClose={() => setShowNewScene(false)}
+          title={editingSceneId ? 'Edit Scene' : 'Add Scene'}
+          onClose={() => {
+            setShowNewScene(false);
+            setEditingSceneId(null);
+          }}
         >
           <Text style={styles.inputLabel}>Scene Number</Text>
           <TextInput
@@ -370,6 +537,14 @@ export const ProjectsScreen: React.FC<ProjectsScreenProps> = ({ onOpenShot }) =>
             placeholderTextColor={colors.textMuted}
             value={scTitle}
             onChangeText={setScTitle}
+          />
+          <Text style={styles.inputLabel}>Location / Set</Text>
+          <TextInput
+            style={styles.input}
+            placeholder="e.g. Stage 4 / Exterior Street"
+            placeholderTextColor={colors.textMuted}
+            value={scLocation}
+            onChangeText={setScLocation}
           />
           <Text style={styles.inputLabel}>INT / EXT</Text>
           <View style={styles.chipWrap}>
@@ -409,15 +584,71 @@ export const ProjectsScreen: React.FC<ProjectsScreenProps> = ({ onOpenShot }) =>
               </Pressable>
             ))}
           </View>
-          <Pressable onPress={handleCreateScene} style={styles.submitBtn}>
-            <Text style={styles.submitBtnText}>Create Scene</Text>
+          <Text style={styles.inputLabel}>Scene Notes</Text>
+          <TextInput
+            style={styles.input}
+            placeholder="Optional VFX / lighting / rigging notes"
+            placeholderTextColor={colors.textMuted}
+            value={scNotes}
+            onChangeText={setScNotes}
+          />
+
+          {!editingSceneId && (
+            <>
+              <Pressable
+                onPress={() => setAddStarterShot((v) => !v)}
+                style={styles.starterToggleRow}
+              >
+                <Ionicons
+                  name={addStarterShot ? 'checkbox' : 'square-outline'}
+                  size={20}
+                  color={addStarterShot ? colors.accent : colors.textMuted}
+                />
+                <Text style={styles.starterToggleText}>
+                  Create starter shot (SH 010) with selected checks
+                </Text>
+              </Pressable>
+
+              {addStarterShot && (
+                <View style={styles.chipWrap}>
+                  {CATEGORY_ORDER.map((cat) => {
+                    const active = starterCats.includes(cat);
+                    return (
+                      <Pressable
+                        key={cat}
+                        onPress={() => toggleCat(cat, setStarterCats)}
+                        style={[styles.choiceChip, active && styles.choiceChipActive]}
+                      >
+                        <Text
+                          style={[
+                            styles.choiceChipText,
+                            active && styles.choiceChipTextActive,
+                          ]}
+                        >
+                          {CATEGORY_META[cat].shortLabel}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              )}
+            </>
+          )}
+
+          <Pressable onPress={handleSaveScene} style={styles.submitBtn}>
+            <Text style={styles.submitBtnText}>
+              {editingSceneId ? 'Save Scene Changes' : 'Create Scene'}
+            </Text>
           </Pressable>
         </FormModal>
 
         <FormModal
           visible={Boolean(shotModalSceneId)}
-          title="Add VFX Shot"
-          onClose={() => setShotModalSceneId(null)}
+          title={editingShotTarget ? 'Edit VFX Shot' : 'Add VFX Shot'}
+          onClose={() => {
+            setShotModalSceneId(null);
+            setEditingShotTarget(null);
+          }}
         >
           <Text style={styles.inputLabel}>Shot Code</Text>
           <TextInput
@@ -443,20 +674,46 @@ export const ProjectsScreen: React.FC<ProjectsScreenProps> = ({ onOpenShot }) =>
             value={shDesc}
             onChangeText={setShDesc}
           />
-          <Text style={styles.inputLabel}>Checklist Template</Text>
-          {SHOT_TEMPLATE_PRESETS.map((preset) => (
-            <Pressable
-              key={preset.id}
-              onPress={() => setShTemplate(preset.id)}
-              style={[
-                styles.presetCard,
-                shTemplate === preset.id && styles.presetCardActive,
-              ]}
-            >
-              <Text style={styles.presetTitle}>{preset.label}</Text>
-              <Text style={styles.presetDesc}>{preset.description}</Text>
-            </Pressable>
-          ))}
+          {!editingShotTarget && (
+            <>
+              <Text style={styles.inputLabel}>Checklist Template</Text>
+              {SHOT_TEMPLATE_PRESETS.map((preset) => (
+                <Pressable
+                  key={preset.id}
+                  onPress={() => setShTemplate(preset.id)}
+                  style={[
+                    styles.presetCard,
+                    shTemplate === preset.id && styles.presetCardActive,
+                  ]}
+                >
+                  <Text style={styles.presetTitle}>{preset.label}</Text>
+                  <Text style={styles.presetDesc}>{preset.description}</Text>
+                </Pressable>
+              ))}
+              <Text style={styles.inputLabel}>Include Checklist Categories</Text>
+              <View style={styles.chipWrap}>
+                {CATEGORY_ORDER.map((cat) => {
+                  const active = shCats.includes(cat);
+                  return (
+                    <Pressable
+                      key={cat}
+                      onPress={() => toggleCat(cat, setShCats)}
+                      style={[styles.choiceChip, active && styles.choiceChipActive]}
+                    >
+                      <Text
+                        style={[
+                          styles.choiceChipText,
+                          active && styles.choiceChipTextActive,
+                        ]}
+                      >
+                        {CATEGORY_META[cat].shortLabel}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </>
+          )}
           <Text style={styles.inputLabel}>VFX Tags</Text>
           <View style={styles.chipWrap}>
             {VFX_TAG_OPTIONS.map((tag) => {
@@ -479,9 +736,51 @@ export const ProjectsScreen: React.FC<ProjectsScreenProps> = ({ onOpenShot }) =>
               );
             })}
           </View>
-          <Pressable onPress={handleCreateShot} style={styles.submitBtn}>
-            <Text style={styles.submitBtnText}>Create Shot & Open Checklist</Text>
+          <Pressable onPress={handleSaveShot} style={styles.submitBtn}>
+            <Text style={styles.submitBtnText}>
+              {editingShotTarget ? 'Save Shot Changes' : 'Create Shot & Open Checklist'}
+            </Text>
           </Pressable>
+        </FormModal>
+
+        <FormModal
+          visible={Boolean(confirmDelete)}
+          title={confirmDelete?.type === 'scene' ? 'Remove Scene?' : 'Remove Shot?'}
+          onClose={() => setConfirmDelete(null)}
+        >
+          <Text style={styles.confirmText}>
+            Are you sure you want to remove{' '}
+            <Text style={{ fontWeight: '800', color: colors.textPrimary }}>
+              {confirmDelete?.label}
+            </Text>
+            ? This cannot be undone.
+          </Text>
+          <View style={styles.confirmRow}>
+            <Pressable
+              onPress={() => setConfirmDelete(null)}
+              style={styles.cancelBtn}
+            >
+              <Text style={styles.cancelBtnText}>Cancel</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => {
+                if (!confirmDelete) return;
+                if (confirmDelete.type === 'scene') {
+                  deleteScene(currentProject.id, confirmDelete.sceneId);
+                } else {
+                  deleteShot(
+                    currentProject.id,
+                    confirmDelete.sceneId,
+                    confirmDelete.shotId
+                  );
+                }
+                setConfirmDelete(null);
+              }}
+              style={styles.dangerBtn}
+            >
+              <Text style={styles.dangerBtnText}>Remove</Text>
+            </Pressable>
+          </View>
         </FormModal>
       </View>
     );
@@ -776,6 +1075,30 @@ const styles = StyleSheet.create({
   sceneHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   sceneTitle: { color: colors.textPrimary, fontSize: 15, fontWeight: '700' },
   sceneMeta: { color: colors.textSecondary, fontSize: 12 },
+  sceneNotesPreview: { color: colors.accent, fontSize: 11, marginTop: 2 },
+  sceneActions: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  iconActionBtn: { padding: 4 },
+  starterToggleRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 4 },
+  starterToggleText: { color: colors.textPrimary, fontSize: 13, fontWeight: '600', flex: 1 },
+  confirmText: { color: colors.textSecondary, fontSize: 14, lineHeight: 20 },
+  confirmRow: { flexDirection: 'row', gap: spacing.sm, marginTop: 8 },
+  cancelBtn: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+  },
+  cancelBtnText: { color: colors.textSecondary, fontSize: 14, fontWeight: '700' },
+  dangerBtn: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: radii.md,
+    backgroundColor: colors.danger,
+    alignItems: 'center',
+  },
+  dangerBtnText: { color: '#FFFFFF', fontSize: 14, fontWeight: '800' },
   addShotBtn: {
     flexDirection: 'row',
     alignItems: 'center',

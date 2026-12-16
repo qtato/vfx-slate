@@ -1,6 +1,9 @@
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ALL_TEMPLATE_ITEMS,
+  createChecklistFromCategories,
   createChecklistFromTemplate,
+  createChecklistItemFromDef,
   createDemoProject,
   EMPTY_CAMERA_DATA,
   makeId,
@@ -91,8 +94,18 @@ interface VfxStoreContextValue {
       intExt: Scene['intExt'];
       timeOfDay: Scene['timeOfDay'];
       location: string;
+      notes?: string;
+      starterShotCategories?: ChecklistCategory[];
     }
   ) => string;
+  updateScene: (
+    projectId: string,
+    sceneId: string,
+    patch: Partial<
+      Pick<Scene, 'sceneNumber' | 'title' | 'intExt' | 'timeOfDay' | 'location' | 'notes'>
+    >
+  ) => void;
+  reorderScene: (projectId: string, sceneId: string, direction: 'up' | 'down') => void;
   deleteScene: (projectId: string, sceneId: string) => void;
 
   addShot: (
@@ -104,8 +117,15 @@ interface VfxStoreContextValue {
       slateNumber: string;
       vfxTags: string[];
       templateType: ShotTemplateType;
+      selectedCategories?: ChecklistCategory[];
     }
   ) => string;
+  updateShotInfo: (
+    projectId: string,
+    sceneId: string,
+    shotId: string,
+    patch: Partial<Pick<Shot, 'shotCode' | 'slateNumber' | 'description' | 'vfxTags'>>
+  ) => void;
   deleteShot: (projectId: string, sceneId: string, shotId: string) => void;
   setShotStatus: (status: ShotStatus) => void;
   incrementTake: (delta?: number) => void;
@@ -121,6 +141,8 @@ interface VfxStoreContextValue {
     critical: boolean;
   }) => void;
   deleteChecklistItem: (itemId: string) => void;
+  toggleStandardChecklistItem: (templateKey: string) => void;
+  toggleChecklistCategoryOnActiveShot: (category: ChecklistCategory) => void;
 
   updateCameraData: (patch: Partial<CameraData>) => void;
   copyPreviousShotCameraData: () => boolean;
@@ -537,6 +559,28 @@ export const VfxStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const addScene: VfxStoreContextValue['addScene'] = (projectId, input) => {
     const id = makeId('sc');
+    const now = new Date().toISOString();
+    const starterCats = input.starterShotCategories;
+    const starterShot: Shot | null =
+      starterCats && starterCats.length > 0
+        ? {
+            id: makeId('sh'),
+            shotCode: 'SH 010',
+            description: `${input.title.trim() || 'Scene'} primary setup`,
+            vfxTags: ['HDRI'],
+            status: 'prep',
+            slateNumber: `${input.sceneNumber.trim() || '01'}-1`,
+            takesCount: 0,
+            templateType: 'full_vfx_3dgs',
+            cameraData: { ...EMPTY_CAMERA_DATA },
+            checklist: createChecklistFromCategories(starterCats),
+            media: [],
+            notes: '',
+            postNotes: '',
+            updatedAt: now,
+          }
+        : null;
+
     const newScene: Scene = {
       id,
       sceneNumber: input.sceneNumber.trim() || '01',
@@ -544,30 +588,67 @@ export const VfxStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       intExt: input.intExt,
       timeOfDay: input.timeOfDay,
       location: input.location.trim(),
-      notes: '',
-      shots: [],
+      notes: input.notes?.trim() || '',
+      shots: starterShot ? [starterShot] : [],
     };
     mutateProjectById(projectId, (p) => ({
       ...p,
       scenes: [...p.scenes, newScene],
     }));
+    if (starterShot) {
+      setActiveProjectId(projectId);
+      setActiveSceneId(id);
+      setActiveShotId(starterShot.id);
+    }
     return id;
   };
 
+  const updateScene: VfxStoreContextValue['updateScene'] = (projectId, sceneId, patch) => {
+    mutateProjectById(projectId, (p) => ({
+      ...p,
+      scenes: p.scenes.map((s) => (s.id !== sceneId ? s : { ...s, ...patch })),
+    }));
+  };
+
+  const reorderScene: VfxStoreContextValue['reorderScene'] = (
+    projectId,
+    sceneId,
+    direction
+  ) => {
+    mutateProjectById(projectId, (p) => {
+      const idx = p.scenes.findIndex((s) => s.id === sceneId);
+      if (idx < 0) return p;
+      const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
+      if (targetIdx < 0 || targetIdx >= p.scenes.length) return p;
+      const next = [...p.scenes];
+      const [moved] = next.splice(idx, 1);
+      next.splice(targetIdx, 0, moved);
+      return { ...p, scenes: next };
+    });
+  };
+
   const deleteScene = (projectId: string, sceneId: string) => {
+    const proj = projects.find((p) => p.id === projectId);
+    const remainingScenes = proj ? proj.scenes.filter((s) => s.id !== sceneId) : [];
     mutateProjectById(projectId, (p) => ({
       ...p,
       scenes: p.scenes.filter((s) => s.id !== sceneId),
     }));
     if (activeSceneId === sceneId) {
-      setActiveSceneId(null);
-      setActiveShotId(null);
+      const fallbackScene = remainingScenes[0] || null;
+      setActiveSceneId(fallbackScene?.id ?? null);
+      setActiveShotId(fallbackScene?.shots[0]?.id ?? null);
     }
   };
 
   const addShot: VfxStoreContextValue['addShot'] = (projectId, sceneId, input) => {
     const id = makeId('sh');
     const now = new Date().toISOString();
+    const baseChecklist = createChecklistFromTemplate(input.templateType);
+    const checklist = input.selectedCategories
+      ? baseChecklist.filter((c) => input.selectedCategories!.includes(c.category))
+      : baseChecklist;
+
     const newShot: Shot = {
       id,
       shotCode: input.shotCode.trim() || 'SH 010',
@@ -578,7 +659,7 @@ export const VfxStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       takesCount: 0,
       templateType: input.templateType,
       cameraData: { ...EMPTY_CAMERA_DATA },
-      checklist: createChecklistFromTemplate(input.templateType),
+      checklist,
       media: [],
       notes: '',
       postNotes: '',
@@ -597,15 +678,40 @@ export const VfxStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return id;
   };
 
-  const deleteShot = (projectId: string, sceneId: string, shotId: string) => {
+  const updateShotInfo: VfxStoreContextValue['updateShotInfo'] = (
+    projectId,
+    sceneId,
+    shotId,
+    patch
+  ) => {
+    const now = new Date().toISOString();
     mutateProjectById(projectId, (p) => ({
       ...p,
       scenes: p.scenes.map((sc) =>
-        sc.id !== sceneId ? sc : { ...sc, shots: sc.shots.filter((sh) => sh.id !== shotId) }
+        sc.id !== sceneId
+          ? sc
+          : {
+              ...sc,
+              shots: sc.shots.map((sh) =>
+                sh.id !== shotId ? sh : { ...sh, ...patch, updatedAt: now }
+              ),
+            }
+      ),
+    }));
+  };
+
+  const deleteShot = (projectId: string, sceneId: string, shotId: string) => {
+    const proj = projects.find((p) => p.id === projectId);
+    const sc = proj?.scenes.find((s) => s.id === sceneId);
+    const remainingShots = sc ? sc.shots.filter((sh) => sh.id !== shotId) : [];
+    mutateProjectById(projectId, (p) => ({
+      ...p,
+      scenes: p.scenes.map((s) =>
+        s.id !== sceneId ? s : { ...s, shots: s.shots.filter((sh) => sh.id !== shotId) }
       ),
     }));
     if (activeShotId === shotId) {
-      setActiveShotId(null);
+      setActiveShotId(remainingShots[0]?.id ?? null);
     }
   };
 
@@ -691,6 +797,43 @@ export const VfxStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       ...sh,
       checklist: sh.checklist.filter((item) => item.id !== itemId),
     }));
+  };
+
+  const toggleStandardChecklistItem = (templateKey: string) => {
+    const def = ALL_TEMPLATE_ITEMS.find((d) => d.key === templateKey);
+    if (!def) return;
+    updateActiveShot((sh) => {
+      const exists = sh.checklist.some((c) => c.title === def.title);
+      if (exists) {
+        return {
+          ...sh,
+          checklist: sh.checklist.filter((c) => c.title !== def.title),
+        };
+      }
+      return {
+        ...sh,
+        checklist: [...sh.checklist, createChecklistItemFromDef(def)],
+      };
+    });
+  };
+
+  const toggleChecklistCategoryOnActiveShot = (category: ChecklistCategory) => {
+    updateActiveShot((sh) => {
+      const hasAny = sh.checklist.some((c) => c.category === category);
+      if (hasAny) {
+        return {
+          ...sh,
+          checklist: sh.checklist.filter((c) => c.category !== category),
+        };
+      }
+      const toAdd = ALL_TEMPLATE_ITEMS.filter((d) => d.category === category).map(
+        createChecklistItemFromDef
+      );
+      return {
+        ...sh,
+        checklist: [...sh.checklist, ...toAdd],
+      };
+    });
   };
 
   const updateCameraData = (patch: Partial<CameraData>) => {
@@ -785,8 +928,11 @@ export const VfxStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         deleteProject,
         resetDemoProject,
         addScene,
+        updateScene,
+        reorderScene,
         deleteScene,
         addShot,
+        updateShotInfo,
         deleteShot,
         setShotStatus,
         incrementTake,
@@ -796,6 +942,8 @@ export const VfxStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         updateChecklistNote,
         addCustomChecklistItem,
         deleteChecklistItem,
+        toggleStandardChecklistItem,
+        toggleChecklistCategoryOnActiveShot,
         updateCameraData,
         copyPreviousShotCameraData,
         addMediaReference,
