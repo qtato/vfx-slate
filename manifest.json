@@ -1,0 +1,25 @@
+{
+  "name": "VFX Slate — On-Set VFX Checklist",
+  "short_name": "VFX Slate",
+  "description": "On-set VFX supervision, HDRI, subject angles, and 3DGS capture checklist.",
+  "start_url": "/vfx-slate/",
+  "scope": "/vfx-slate/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0B0E14",
+  "theme_color": "#0B0E14",
+  "icons": [
+    {
+      "src": "/vfx-slate/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/vfx-slate/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
