@@ -1,3 +1,10 @@
+export interface WorkerRef {
+  uid: string;
+  name: string;
+  email?: string;
+  startedAt: string;
+}
+
 export interface ChecklistComment {
   id: string;
   author: string;
@@ -11,6 +18,7 @@ export interface SubTask {
   done: boolean;
   description?: string;
   checkedBy?: string;
+  workingBy?: WorkerRef[];
 }
 
 export interface ChecklistTask {
@@ -21,6 +29,7 @@ export interface ChecklistTask {
   important?: boolean;
   checkedBy?: string;
   checkedAt?: string;
+  workingBy?: WorkerRef[];
   comments: ChecklistComment[];
   children: SubTask[];
   createdAt: string;

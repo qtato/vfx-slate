@@ -2,7 +2,9 @@ import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useVfxStore } from '../context/VfxStoreContext';
+import { formatWorkersLabel } from '../data/templates';
 import { useTheme } from '../theme/ThemeContext';
+import { Badge } from './Badge';
 import { FormModal } from './FormModal';
 import { colors, radii, spacing } from '../theme/colors';
 import type { ChecklistTask } from '../types/vfx';
@@ -21,12 +23,16 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
   onClose,
 }) => {
   const {
+    activeProject,
+    currentWorkerId,
     toggleTaskDone,
     updateTask,
     deleteTask,
     addSubTask,
     toggleSubTaskDone,
     deleteSubTask,
+    toggleWorkingOnTask,
+    toggleWorkingOnSubTask,
     addTaskComment,
     deleteTaskComment,
   } = useVfxStore();
@@ -36,6 +42,10 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
   const [newComment, setNewComment] = useState('');
 
   if (!listId || !task) return null;
+
+  const workers = !task.done ? task.workingBy || [] : [];
+  const iAmWorking = workers.some((w) => w.uid === currentWorkerId);
+  const crewMembers = Object.values(activeProject?.members || {});
 
   const handleAddSub = () => {
     if (!newSubTitle.trim()) return;
@@ -106,6 +116,97 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
         </Pressable>
       </View>
 
+      {/* Working On This */}
+      {!task.done && (
+        <View
+          style={[
+            styles.workingBox,
+            {
+              backgroundColor: theme.surfaceElevated,
+              borderColor: workers.length > 0 ? theme.info : theme.border,
+              borderRadius: theme.inputRadius,
+            },
+          ]}
+        >
+          <Pressable
+            onPress={() => toggleWorkingOnTask(listId, task.id)}
+            style={[
+              styles.workingBtn,
+              {
+                backgroundColor: iAmWorking ? theme.info : theme.infoSoft,
+                borderColor: theme.info,
+                borderRadius: theme.buttonRadius,
+              },
+            ]}
+          >
+            <Ionicons
+              name={iAmWorking ? 'hand-left' : 'hand-left-outline'}
+              size={16}
+              color={iAmWorking ? '#0B0E14' : theme.info}
+            />
+            <Text
+              style={[
+                styles.workingBtnText,
+                { color: iAmWorking ? '#0B0E14' : theme.info },
+              ]}
+            >
+              {iAmWorking
+                ? 'Working on it (Tap to release)'
+                : workers.length > 0
+                ? 'Join & Work Together'
+                : "I'm Working On This"}
+            </Text>
+          </Pressable>
+
+          {workers.length > 0 && (
+            <Text style={[styles.workingStatus, { color: theme.info }]}>
+              ● Currently working: {formatWorkersLabel(workers, currentWorkerId)}
+            </Text>
+          )}
+
+          {crewMembers.length > 1 && (
+            <View style={styles.crewWrap}>
+              <Text style={[styles.crewLabel, { color: theme.textSecondary }]}>
+                Co-working with:
+              </Text>
+              <View style={styles.crewChips}>
+                {crewMembers.map((m) => {
+                  const active = workers.some((w) => w.uid === m.uid);
+                  return (
+                    <Pressable
+                      key={m.uid}
+                      onPress={() =>
+                        toggleWorkingOnTask(listId, task.id, {
+                          uid: m.uid,
+                          name: m.name,
+                          email: m.email,
+                        })
+                      }
+                      style={[
+                        styles.crewChip,
+                        {
+                          backgroundColor: active ? theme.infoSoft : theme.surface,
+                          borderColor: active ? theme.info : theme.border,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.crewChipText,
+                          { color: active ? theme.info : theme.textSecondary },
+                        ]}
+                      >
+                        {m.uid === currentWorkerId ? 'You' : m.name.split(' ')[0]}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+          )}
+        </View>
+      )}
+
       {/* Title & Description */}
       <Text style={styles.label}>Title</Text>
       <TextInput
@@ -133,26 +234,67 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
           Sub-Items / Children ({task.children.filter((c) => c.done).length}/
           {task.children.length})
         </Text>
-        {task.children.map((sub) => (
-          <View key={sub.id} style={styles.subRow}>
-            <Pressable
-              onPress={() => toggleSubTaskDone(listId, task.id, sub.id)}
-              style={styles.subCheckArea}
+        {task.children.map((sub) => {
+          const subWorkers = !sub.done ? sub.workingBy || [] : [];
+          const iAmWorkingSub = subWorkers.some((w) => w.uid === currentWorkerId);
+          return (
+            <View
+              key={sub.id}
+              style={[
+                styles.subRow,
+                {
+                  backgroundColor: theme.surfaceElevated,
+                  borderColor: subWorkers.length > 0 ? theme.info : theme.border,
+                },
+              ]}
             >
-              <Ionicons
-                name={sub.done ? 'checkbox' : 'square-outline'}
-                size={20}
-                color={sub.done ? colors.success : colors.textMuted}
-              />
-              <Text style={[styles.subTitle, sub.done && styles.subTitleDone]}>
-                {sub.title}
-              </Text>
-            </Pressable>
-            <Pressable onPress={() => deleteSubTask(listId, task.id, sub.id)} hitSlop={8}>
-              <Ionicons name="close" size={16} color={colors.textMuted} />
-            </Pressable>
-          </View>
-        ))}
+              <Pressable
+                onPress={() => toggleSubTaskDone(listId, task.id, sub.id)}
+                style={styles.subCheckArea}
+              >
+                <Ionicons
+                  name={sub.done ? 'checkbox' : 'square-outline'}
+                  size={20}
+                  color={sub.done ? theme.success : theme.textMuted}
+                />
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text
+                    style={[
+                      styles.subTitle,
+                      { color: theme.textPrimary },
+                      sub.done && styles.subTitleDone,
+                    ]}
+                  >
+                    {sub.title}
+                  </Text>
+                  {subWorkers.length > 0 && (
+                    <Badge
+                      label={`● ${formatWorkersLabel(subWorkers, currentWorkerId)}`}
+                      color={theme.info}
+                      bgColor={theme.infoSoft}
+                    />
+                  )}
+                </View>
+              </Pressable>
+              {!sub.done && (
+                <Pressable
+                  onPress={() => toggleWorkingOnSubTask(listId, task.id, sub.id)}
+                  hitSlop={6}
+                  style={{ padding: 4 }}
+                >
+                  <Ionicons
+                    name={iAmWorkingSub ? 'hand-left' : 'hand-left-outline'}
+                    size={16}
+                    color={iAmWorkingSub ? theme.info : theme.textMuted}
+                  />
+                </Pressable>
+              )}
+              <Pressable onPress={() => deleteSubTask(listId, task.id, sub.id)} hitSlop={8}>
+                <Ionicons name="close" size={16} color={theme.textMuted} />
+              </Pressable>
+            </View>
+          );
+        })}
 
         <View style={styles.inlineAddRow}>
           <TextInput
@@ -337,4 +479,29 @@ const styles = StyleSheet.create({
     marginTop: 6,
   },
   deleteBtnText: { color: colors.danger, fontSize: 13, fontWeight: '700' },
+  workingBox: {
+    padding: spacing.md,
+    borderWidth: 1,
+    gap: 8,
+  },
+  workingBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 10,
+    borderWidth: 1,
+  },
+  workingBtnText: { fontSize: 13, fontWeight: '800' },
+  workingStatus: { fontSize: 12, fontWeight: '700' },
+  crewWrap: { gap: 6 },
+  crewLabel: { fontSize: 11, fontWeight: '600' },
+  crewChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  crewChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: radii.pill,
+    borderWidth: 1,
+  },
+  crewChipText: { fontSize: 11, fontWeight: '700' },
 });

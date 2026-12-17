@@ -14,7 +14,11 @@ import { useVfxStore } from '../context/VfxStoreContext';
 import { useTheme } from '../theme/ThemeContext';
 import { webData } from '../theme/webProps';
 import { useDesktopColumns, useIsDesktop } from '../hooks/useIsDesktop';
-import { VFX_LIST_PRESETS, type VfxListPresetId } from '../data/templates';
+import {
+  VFX_LIST_PRESETS,
+  formatWorkersLabel,
+  type VfxListPresetId,
+} from '../data/templates';
 import { getListStats, getProjectStats } from '../utils/exportReport';
 import { Badge } from '../components/Badge';
 import { FormModal } from '../components/FormModal';
@@ -70,9 +74,12 @@ export const ChecklistScreen: React.FC = () => {
     addTask,
     toggleTaskDone,
     toggleSubTaskDone,
+    toggleWorkingOnTask,
+    toggleWorkingOnSubTask,
+    currentWorkerId,
   } = useVfxStore();
 
-  const [filter, setFilter] = useState<'all' | 'todo' | 'done'>('all');
+  const [filter, setFilter] = useState<'all' | 'todo' | 'working' | 'done'>('all');
   const [search, setSearch] = useState('');
   const [quickInputs, setQuickInputs] = useState<Record<string, string>>({});
 
@@ -289,7 +296,7 @@ export const ChecklistScreen: React.FC = () => {
             onChangeText={setSearch}
           />
           <View style={styles.filterRow}>
-            {(['all', 'todo', 'done'] as const).map((f) => {
+            {(['all', 'todo', 'working', 'done'] as const).map((f) => {
               const active = filter === f;
               return (
                 <Pressable
@@ -309,7 +316,13 @@ export const ChecklistScreen: React.FC = () => {
                       { color: active ? theme.accent : theme.textSecondary },
                     ]}
                   >
-                    {f === 'all' ? 'All' : f === 'todo' ? 'To Do' : 'Done'}
+                    {f === 'all'
+                      ? 'All'
+                      : f === 'todo'
+                      ? 'To Do'
+                      : f === 'working'
+                      ? 'Working'
+                      : 'Done'}
                   </Text>
                 </Pressable>
               );
@@ -343,6 +356,13 @@ export const ChecklistScreen: React.FC = () => {
             const visibleItems = list.items.filter((item) => {
               if (filter === 'todo' && item.done) return false;
               if (filter === 'done' && !item.done) return false;
+              if (filter === 'working') {
+                const itemWorking = !item.done && (item.workingBy?.length || 0) > 0;
+                const subWorking = item.children.some(
+                  (s) => !s.done && (s.workingBy?.length || 0) > 0
+                );
+                if (!itemWorking && !subWorking) return false;
+              }
               if (!q) return true;
               return (
                 item.title.toLowerCase().includes(q) ||
@@ -433,12 +453,24 @@ export const ChecklistScreen: React.FC = () => {
                     ) : (
                       visibleItems.map((item) => {
                         const subDone = item.children.filter((c) => c.done).length;
+                        const workers = !item.done ? item.workingBy || [] : [];
+                        const iAmWorking = workers.some(
+                          (w) => w.uid === currentWorkerId
+                        );
                         return (
                           <View
                             key={item.id}
                             style={[
                               styles.itemBlock,
                               { borderBottomColor: theme.border + '66' },
+                              workers.length > 0 &&
+                                !(isChoice && item.done) && {
+                                  borderLeftWidth: 3,
+                                  borderLeftColor: theme.info,
+                                  backgroundColor: theme.infoSoft,
+                                  borderRadius: theme.inputRadius,
+                                  paddingHorizontal: 8,
+                                },
                               isChoice &&
                                 item.done && {
                                   backgroundColor: theme.accentSoft,
@@ -538,6 +570,16 @@ export const ChecklistScreen: React.FC = () => {
                                       {item.checkedBy}
                                     </Text>
                                   )}
+                                  {workers.length > 0 && (
+                                    <Badge
+                                      label={`● ${formatWorkersLabel(
+                                        workers,
+                                        currentWorkerId
+                                      )} working`}
+                                      color={theme.info}
+                                      bgColor={theme.infoSoft}
+                                    />
+                                  )}
                                   {item.children.length > 0 && (
                                     <Text style={[styles.metaChip, { color: theme.info }]}>
                                       ☑ {subDone}/{item.children.length}
@@ -551,6 +593,19 @@ export const ChecklistScreen: React.FC = () => {
                                 </View>
                               </Pressable>
 
+                              {!item.done && (
+                                <Pressable
+                                  onPress={() => toggleWorkingOnTask(list.id, item.id)}
+                                  hitSlop={8}
+                                  style={{ padding: 4 }}
+                                >
+                                  <Ionicons
+                                    name={iAmWorking ? 'hand-left' : 'hand-left-outline'}
+                                    size={17}
+                                    color={iAmWorking ? theme.info : theme.textMuted}
+                                  />
+                                </Pressable>
+                              )}
                               <Pressable
                                 onPress={() =>
                                   setDetailTarget({ listId: list.id, taskId: item.id })
@@ -572,33 +627,81 @@ export const ChecklistScreen: React.FC = () => {
 
                             {item.children.length > 0 && (
                               <View style={styles.childrenWrap}>
-                                {item.children.map((sub) => (
-                                  <Pressable
-                                    key={sub.id}
-                                    onPress={() =>
-                                      toggleSubTaskDone(list.id, item.id, sub.id)
-                                    }
-                                    style={styles.childRow}
-                                  >
-                                    <Ionicons
-                                      name={sub.done ? 'checkbox' : 'square-outline'}
-                                      size={16}
-                                      color={sub.done ? theme.success : theme.textMuted}
-                                    />
-                                    <Text
-                                      style={[
-                                        styles.childText,
-                                        { color: theme.textSecondary },
-                                        sub.done && {
-                                          textDecorationLine: 'line-through',
-                                          color: theme.textMuted,
-                                        },
-                                      ]}
-                                    >
-                                      {sub.title}
-                                    </Text>
-                                  </Pressable>
-                                ))}
+                                {item.children.map((sub) => {
+                                  const subWorkers = !sub.done ? sub.workingBy || [] : [];
+                                  const iAmWorkingSub = subWorkers.some(
+                                    (w) => w.uid === currentWorkerId
+                                  );
+                                  return (
+                                    <View key={sub.id} style={styles.childRow}>
+                                      <Pressable
+                                        onPress={() =>
+                                          toggleSubTaskDone(list.id, item.id, sub.id)
+                                        }
+                                        style={styles.childCheckArea}
+                                      >
+                                        <Ionicons
+                                          name={
+                                            sub.done ? 'checkbox' : 'square-outline'
+                                          }
+                                          size={16}
+                                          color={
+                                            sub.done ? theme.success : theme.textMuted
+                                          }
+                                        />
+                                        <Text
+                                          style={[
+                                            styles.childText,
+                                            { color: theme.textSecondary },
+                                            sub.done && {
+                                              textDecorationLine: 'line-through',
+                                              color: theme.textMuted,
+                                            },
+                                          ]}
+                                        >
+                                          {sub.title}
+                                        </Text>
+                                      </Pressable>
+                                      {subWorkers.length > 0 && (
+                                        <Badge
+                                          label={`● ${formatWorkersLabel(
+                                            subWorkers,
+                                            currentWorkerId
+                                          )}`}
+                                          color={theme.info}
+                                          bgColor={theme.infoSoft}
+                                        />
+                                      )}
+                                      {!sub.done && (
+                                        <Pressable
+                                          onPress={() =>
+                                            toggleWorkingOnSubTask(
+                                              list.id,
+                                              item.id,
+                                              sub.id
+                                            )
+                                          }
+                                          hitSlop={6}
+                                          style={{ padding: 2 }}
+                                        >
+                                          <Ionicons
+                                            name={
+                                              iAmWorkingSub
+                                                ? 'hand-left'
+                                                : 'hand-left-outline'
+                                            }
+                                            size={14}
+                                            color={
+                                              iAmWorkingSub
+                                                ? theme.info
+                                                : theme.textMuted
+                                            }
+                                          />
+                                        </Pressable>
+                                      )}
+                                    </View>
+                                  );
+                                })}
                               </View>
                             )}
                           </View>
@@ -1159,8 +1262,9 @@ const styles = StyleSheet.create({
   checkedBy: { fontSize: 11, fontWeight: '600' },
   metaChip: { fontSize: 11, fontWeight: '600' },
   childrenWrap: { paddingLeft: 34, gap: 5 },
-  childRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  childText: { fontSize: 13 },
+  childRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  childCheckArea: { flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 },
+  childText: { fontSize: 13, flex: 1 },
   quickAddRow: { flexDirection: 'row', gap: 8, marginTop: 4, alignItems: 'center' },
   quickAddInput: {
     flex: 1,

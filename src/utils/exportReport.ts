@@ -102,6 +102,7 @@ export function generateProjectCsv(project: Project): string {
     'List',
     'Item',
     'Status',
+    'Working On',
     'Checked By',
     'Important',
     'Description',
@@ -125,6 +126,9 @@ export function generateProjectCsv(project: Project): string {
           list.title,
           item.title,
           item.done ? 'DONE' : 'TO DO',
+          !item.done && item.workingBy?.length
+            ? item.workingBy.map((w) => w.name).join(', ')
+            : '',
           item.checkedBy || '',
           item.important ? 'YES' : 'NO',
           item.description,

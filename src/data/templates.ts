@@ -1,4 +1,17 @@
-import type { ChecklistTask, ListMode, Project, VfxList } from '../types/vfx';
+import type { ChecklistTask, ListMode, Project, VfxList, WorkerRef } from '../types/vfx';
+
+export function formatWorkersLabel(
+  workers: WorkerRef[] | undefined,
+  currentUid: string
+): string {
+  if (!workers || workers.length === 0) return '';
+  const names = workers.map((w) =>
+    w.uid === currentUid ? 'You' : (w.name || 'Crew').split(' ')[0]
+  );
+  if (names.length === 1) return names[0];
+  if (names.length === 2) return `${names[0]} & ${names[1]}`;
+  return `${names[0]}, ${names[1]} +${names.length - 2}`;
+}
 
 export function makeId(prefix = 'id'): string {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
@@ -187,8 +200,30 @@ export function normalizeProject(raw: unknown): Project {
             important: Boolean(item.important),
             checkedBy: typeof item.checkedBy === 'string' ? item.checkedBy : undefined,
             checkedAt: typeof item.checkedAt === 'string' ? item.checkedAt : undefined,
+            workingBy: Array.isArray(item.workingBy)
+              ? (item.workingBy as WorkerRef[])
+              : [],
             comments: Array.isArray(item.comments) ? item.comments : [],
-            children: Array.isArray(item.children) ? item.children : [],
+            children: Array.isArray(item.children)
+              ? item.children.map((s: unknown) => {
+                  const sub = (s && typeof s === 'object' ? s : {}) as Record<
+                    string,
+                    unknown
+                  >;
+                  return {
+                    id: typeof sub.id === 'string' ? sub.id : makeId('sub'),
+                    title: typeof sub.title === 'string' ? sub.title : 'Sub-item',
+                    done: Boolean(sub.done),
+                    description:
+                      typeof sub.description === 'string' ? sub.description : undefined,
+                    checkedBy:
+                      typeof sub.checkedBy === 'string' ? sub.checkedBy : undefined,
+                    workingBy: Array.isArray(sub.workingBy)
+                      ? (sub.workingBy as WorkerRef[])
+                      : [],
+                  };
+                })
+              : [],
             createdAt: typeof item.createdAt === 'string' ? item.createdAt : now,
           };
         }),

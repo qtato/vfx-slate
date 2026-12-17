@@ -39,12 +39,14 @@ import type {
   SubTask,
   UserProfile,
   VfxList,
+  WorkerRef,
 } from '../types/vfx';
 
 interface VfxStoreContextValue {
   isLoaded: boolean;
   firebaseConfigured: boolean;
   user: UserProfile | null;
+  currentWorkerId: string;
   authLoading: boolean;
   authError: string | null;
   cloudStatus: CloudSyncStatus;
@@ -103,6 +105,18 @@ interface VfxStoreContextValue {
   addSubTask: (listId: string, taskId: string, title: string) => void;
   toggleSubTaskDone: (listId: string, taskId: string, subTaskId: string) => void;
   deleteSubTask: (listId: string, taskId: string, subTaskId: string) => void;
+
+  toggleWorkingOnTask: (
+    listId: string,
+    taskId: string,
+    targetMember?: { uid: string; name: string; email?: string }
+  ) => void;
+  toggleWorkingOnSubTask: (
+    listId: string,
+    taskId: string,
+    subTaskId: string,
+    targetMember?: { uid: string; name: string; email?: string }
+  ) => void;
 
   addTaskComment: (listId: string, taskId: string, text: string) => void;
   deleteTaskComment: (listId: string, taskId: string, commentId: string) => void;
@@ -577,6 +591,7 @@ export const VfxStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                   done: !t.done,
                   checkedAt: !t.done ? now : undefined,
                   checkedBy: !t.done ? checker : undefined,
+                  workingBy: !t.done ? [] : t.workingBy,
                 }
           ),
         };
@@ -629,7 +644,12 @@ export const VfxStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                       children: t.children.map((s) =>
                         s.id !== subTaskId
                           ? s
-                          : { ...s, done: !s.done, checkedBy: !s.done ? checker : undefined }
+                          : {
+                              ...s,
+                              done: !s.done,
+                              checkedBy: !s.done ? checker : undefined,
+                              workingBy: !s.done ? [] : s.workingBy,
+                            }
                       ),
                     }
               ),
@@ -650,6 +670,81 @@ export const VfxStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                 t.id !== taskId
                   ? t
                   : { ...t, children: t.children.filter((s) => s.id !== subTaskId) }
+              ),
+            }
+      ),
+    }));
+  };
+
+  const currentWorkerId = user?.uid || 'local_user';
+
+  const toggleWorkerList = (
+    list: WorkerRef[] | undefined,
+    targetMember?: { uid: string; name: string; email?: string }
+  ): WorkerRef[] => {
+    const uid = targetMember?.uid || currentWorkerId;
+    const name =
+      targetMember?.name ||
+      user?.displayName ||
+      user?.email?.split('@')[0] ||
+      'You';
+    const email = targetMember?.email ?? user?.email ?? '';
+    const existing = list || [];
+    if (existing.some((w) => w.uid === uid)) {
+      return existing.filter((w) => w.uid !== uid);
+    }
+    return [...existing, { uid, name, email, startedAt: new Date().toISOString() }];
+  };
+
+  const toggleWorkingOnTask: VfxStoreContextValue['toggleWorkingOnTask'] = (
+    listId,
+    taskId,
+    targetMember
+  ) => {
+    mutateActiveProject((p) => ({
+      ...p,
+      lists: p.lists.map((l) =>
+        l.id !== listId
+          ? l
+          : {
+              ...l,
+              items: l.items.map((t) =>
+                t.id !== taskId
+                  ? t
+                  : { ...t, workingBy: toggleWorkerList(t.workingBy, targetMember) }
+              ),
+            }
+      ),
+    }));
+  };
+
+  const toggleWorkingOnSubTask: VfxStoreContextValue['toggleWorkingOnSubTask'] = (
+    listId,
+    taskId,
+    subTaskId,
+    targetMember
+  ) => {
+    mutateActiveProject((p) => ({
+      ...p,
+      lists: p.lists.map((l) =>
+        l.id !== listId
+          ? l
+          : {
+              ...l,
+              items: l.items.map((t) =>
+                t.id !== taskId
+                  ? t
+                  : {
+                      ...t,
+                      children: t.children.map((s) =>
+                        s.id !== subTaskId
+                          ? s
+                          : {
+                              ...s,
+                              workingBy: toggleWorkerList(s.workingBy, targetMember),
+                            }
+                      ),
+                    }
               ),
             }
       ),
@@ -704,6 +799,7 @@ export const VfxStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         isLoaded,
         firebaseConfigured,
         user,
+        currentWorkerId,
         authLoading,
         authError,
         cloudStatus,
@@ -737,6 +833,8 @@ export const VfxStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         addSubTask,
         toggleSubTaskDone,
         deleteSubTask,
+        toggleWorkingOnTask,
+        toggleWorkingOnSubTask,
         addTaskComment,
         deleteTaskComment,
       }}
