@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -12,6 +12,7 @@ import { ProjectsScreen } from './src/screens/ProjectsScreen';
 import { SyncExportScreen } from './src/screens/SyncExportScreen';
 import { ThemePickerModal } from './src/components/ThemePickerModal';
 import { JoinCodeModal } from './src/components/JoinCodeModal';
+import { FormModal } from './src/components/FormModal';
 import { getProjectStats } from './src/utils/exportReport';
 
 type TabKey = 'checklist' | 'projects' | 'account';
@@ -20,14 +21,18 @@ const MainShell: React.FC = () => {
   const [activeTab, setActiveTab] = useState<TabKey>('checklist');
   const [showThemeModal, setShowThemeModal] = useState(false);
   const [showJoinModal, setShowJoinModal] = useState(false);
+  const [showNameModal, setShowNameModal] = useState(false);
+  const [nameInput, setNameInput] = useState('');
 
   const {
     projects,
     activeProject,
     selectProject,
     user,
+    displayName,
     firebaseConfigured,
     signInGoogle,
+    updateDisplayName,
     cloudStatus,
   } = useVfxStore();
   const { theme } = useTheme();
@@ -194,10 +199,16 @@ const MainShell: React.FC = () => {
           {/* Sidebar Footer */}
           <View style={[styles.sidebarFooter, { borderTopColor: theme.border }]}>
             {user ? (
-              <View style={styles.sidebarUserRow}>
+              <Pressable
+                onPress={() => {
+                  setNameInput(displayName);
+                  setShowNameModal(true);
+                }}
+                style={styles.sidebarUserRow}
+              >
                 <View style={[styles.avatarCircle, { backgroundColor: theme.accentSoft }]}>
                   <Text style={[styles.avatarText, { color: theme.accent }]}>
-                    {user.displayName.slice(0, 2).toUpperCase()}
+                    {displayName.slice(0, 2).toUpperCase()}
                   </Text>
                 </View>
                 <View style={{ flex: 1 }}>
@@ -205,7 +216,7 @@ const MainShell: React.FC = () => {
                     style={[styles.sidebarUserName, { color: theme.headerText }]}
                     numberOfLines={1}
                   >
-                    {user.displayName}
+                    {displayName}
                   </Text>
                   <Text
                     style={[styles.sidebarUserEmail, { color: theme.headerSubText }]}
@@ -214,7 +225,8 @@ const MainShell: React.FC = () => {
                     {user.email}
                   </Text>
                 </View>
-              </View>
+                <Ionicons name="create-outline" size={15} color={theme.headerSubText} />
+              </Pressable>
             ) : (
               firebaseConfigured && (
                 <Pressable
@@ -268,6 +280,48 @@ const MainShell: React.FC = () => {
           onClose={() => setShowJoinModal(false)}
           onJoined={() => setActiveTab('checklist')}
         />
+        <FormModal
+          visible={showNameModal}
+          title="Edit Display Name"
+          onClose={() => setShowNameModal(false)}
+        >
+          <Text style={{ color: theme.textSecondary, fontSize: 12 }}>
+            Shown to crew when you're working on items, checking off tasks, or commenting.
+          </Text>
+          <TextInput
+            style={{
+              backgroundColor: theme.surfaceElevated,
+              borderColor: theme.border,
+              borderWidth: 1,
+              borderRadius: theme.inputRadius,
+              paddingHorizontal: 12,
+              paddingVertical: 10,
+              color: theme.textPrimary,
+              fontSize: 14,
+            }}
+            placeholder="e.g. Alex (VFX Lead)"
+            placeholderTextColor={theme.textMuted}
+            value={nameInput}
+            onChangeText={setNameInput}
+          />
+          <Pressable
+            onPress={async () => {
+              if (!nameInput.trim()) return;
+              await updateDisplayName(nameInput);
+              setShowNameModal(false);
+            }}
+            style={{
+              backgroundColor: theme.accent,
+              borderRadius: theme.buttonRadius,
+              paddingVertical: 12,
+              alignItems: 'center',
+            }}
+          >
+            <Text style={{ color: theme.accentText, fontSize: 14, fontWeight: '800' }}>
+              Save Name
+            </Text>
+          </Pressable>
+        </FormModal>
       </View>
     );
   }

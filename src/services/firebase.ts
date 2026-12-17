@@ -10,6 +10,7 @@ import {
   onAuthStateChanged,
   browserLocalPersistence,
   setPersistence,
+  updateProfile,
   type Auth,
   type User,
 } from 'firebase/auth';
@@ -123,4 +124,13 @@ export async function signOutGoogle(): Promise<void> {
   const fb = ensureFirebase();
   if (!fb) return;
   await signOut(fb.auth);
+}
+
+export async function updateFirebaseDisplayName(
+  newName: string
+): Promise<UserProfile | null> {
+  const fb = ensureFirebase();
+  if (!fb?.auth.currentUser) return null;
+  await updateProfile(fb.auth.currentUser, { displayName: newName.trim() });
+  return mapFirebaseUser(fb.auth.currentUser);
 }

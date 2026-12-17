@@ -71,3 +71,22 @@ export async function saveUserProjectsCache(
     // Ignore
   }
 }
+
+export async function loadCustomDisplayName(key: string): Promise<string | null> {
+  try {
+    return await AsyncStorage.getItem(`@vfx_slate/display_name_${key}`);
+  } catch {
+    return null;
+  }
+}
+
+export async function saveCustomDisplayName(
+  key: string,
+  name: string
+): Promise<void> {
+  try {
+    await AsyncStorage.setItem(`@vfx_slate/display_name_${key}`, name);
+  } catch {
+    // Ignore
+  }
+}

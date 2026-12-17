@@ -35,12 +35,14 @@ export const SyncExportScreen: React.FC = () => {
     activeProject,
     firebaseConfigured,
     user,
+    displayName,
     authLoading,
     authError,
     cloudStatus,
     localGuestProjectsCount,
     signInGoogle,
     signOutUser,
+    updateDisplayName,
     importLocalProjectsToCloud,
     importProjectsFromJson,
   } = useVfxStore();
@@ -51,6 +53,8 @@ export const SyncExportScreen: React.FC = () => {
   const [showJoin, setShowJoin] = useState(false);
   const [showShare, setShowShare] = useState(false);
   const [showTheme, setShowTheme] = useState(false);
+  const [showEditName, setShowEditName] = useState(false);
+  const [nameDraft, setNameDraft] = useState('');
 
   const handleExport = async (type: 'pdf' | 'csv' | 'json') => {
     try {
@@ -199,13 +203,22 @@ export const SyncExportScreen: React.FC = () => {
               <View style={styles.userCard}>
                 <View style={styles.avatarCircle}>
                   <Text style={styles.avatarText}>
-                    {user.displayName.slice(0, 2).toUpperCase()}
+                    {displayName.slice(0, 2).toUpperCase()}
                   </Text>
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.userName}>{user.displayName}</Text>
+                  <Text style={styles.userName}>{displayName}</Text>
                   <Text style={styles.userEmail}>{user.email}</Text>
                 </View>
+                <Pressable
+                  onPress={() => {
+                    setNameDraft(displayName);
+                    setShowEditName(true);
+                  }}
+                  style={styles.signOutBtn}
+                >
+                  <Text style={styles.signOutText}>Edit Name</Text>
+                </Pressable>
                 <Pressable onPress={signOutUser} style={styles.signOutBtn}>
                   <Text style={styles.signOutText}>Sign Out</Text>
                 </Pressable>
@@ -298,6 +311,41 @@ export const SyncExportScreen: React.FC = () => {
         onClose={() => setShowShare(false)}
       />
       <ThemePickerModal visible={showTheme} onClose={() => setShowTheme(false)} />
+
+      <FormModal
+        visible={showEditName}
+        title="Edit Display Name"
+        onClose={() => setShowEditName(false)}
+      >
+        <Text style={styles.cardSub}>
+          Shown to crew when you're working on items, checking off tasks, or commenting.
+        </Text>
+        <TextInput
+          style={styles.input}
+          placeholder="e.g. Alex (VFX Lead)"
+          placeholderTextColor={colors.textMuted}
+          value={nameDraft}
+          onChangeText={setNameDraft}
+        />
+        <Pressable
+          onPress={async () => {
+            try {
+              await updateDisplayName(nameDraft);
+              setShowEditName(false);
+              setExportMsg(`Display name updated to "${nameDraft.trim()}".`);
+              setTimeout(() => setExportMsg(null), 3000);
+            } catch (err) {
+              Alert.alert(
+                'Invalid Name',
+                err instanceof Error ? err.message : 'Enter a valid name.'
+              );
+            }
+          }}
+          style={styles.primaryBtn}
+        >
+          <Text style={styles.primaryBtnText}>Save Name</Text>
+        </Pressable>
+      </FormModal>
     </View>
   );
 };

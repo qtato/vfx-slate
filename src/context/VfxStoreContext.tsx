@@ -12,6 +12,7 @@ import {
   signInWithGoogle,
   signOutGoogle,
   subscribeToAuthState,
+  updateFirebaseDisplayName,
 } from '../services/firebase';
 import {
   createOrRotateShareCode,
@@ -23,9 +24,11 @@ import {
   upsertCloudProject,
 } from '../services/firestoreSync';
 import {
+  loadCustomDisplayName,
   loadProjects,
   loadSelection,
   loadUserProjectsCache,
+  saveCustomDisplayName,
   saveProjects,
   saveSelection,
   saveUserProjectsCache,
@@ -46,6 +49,7 @@ interface VfxStoreContextValue {
   isLoaded: boolean;
   firebaseConfigured: boolean;
   user: UserProfile | null;
+  displayName: string;
   currentWorkerId: string;
   authLoading: boolean;
   authError: string | null;
@@ -58,6 +62,7 @@ interface VfxStoreContextValue {
 
   signInGoogle: () => Promise<void>;
   signOutUser: () => Promise<void>;
+  updateDisplayName: (newName: string) => Promise<void>;
   importLocalProjectsToCloud: () => Promise<number>;
   generateProjectShareCode: (projectId: string) => Promise<string>;
   disableSharing: (projectId: string) => Promise<void>;
@@ -128,6 +133,7 @@ export const VfxStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const firebaseConfigured = isFirebaseConfigured();
   const [isLoaded, setIsLoaded] = useState(false);
   const [user, setUser] = useState<UserProfile | null>(null);
+  const [customName, setCustomName] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [cloudStatus, setCloudStatus] = useState<CloudSyncStatus>({
@@ -173,11 +179,29 @@ export const VfxStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       };
     }
 
+    loadCustomDisplayName('guest').then((saved) => {
+      if (mounted && saved) setCustomName(saved);
+    });
+
     completeRedirectSignIn().catch(() => {});
     const unsubAuth = subscribeToAuthState((nextUser) => {
       if (!mounted) return;
-      setUser(nextUser);
-      if (!nextUser) {
+      if (nextUser) {
+        loadCustomDisplayName(nextUser.uid).then((saved) => {
+          if (!mounted) return;
+          if (saved) {
+            setCustomName(saved);
+            setUser({ ...nextUser, displayName: saved });
+          } else {
+            setCustomName(null);
+            setUser(nextUser);
+          }
+        });
+      } else {
+        setUser(null);
+        loadCustomDisplayName('guest').then((saved) => {
+          if (mounted) setCustomName(saved);
+        });
         setCloudStatus({
           mode: 'offline',
           message: 'Sign in with Google for personal & shared sync.',
@@ -299,6 +323,9 @@ export const VfxStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
   };
 
+  const displayName =
+    customName?.trim() || user?.displayName || user?.email?.split('@')[0] || 'You';
+
   const signOutUser = async () => {
     await signOutGoogle();
     const stored = await loadProjects();
@@ -308,6 +335,64 @@ export const VfxStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         : [createDemoProject()];
     setProjects(guest);
     setActiveProjectId(guest[0]?.id ?? null);
+  };
+
+  const updateDisplayName = async (rawName: string) => {
+    const clean = rawName.trim();
+    if (!clean) throw new Error('Display name cannot be empty.');
+    setCustomName(clean);
+    await saveCustomDisplayName(user ? user.uid : 'guest', clean);
+
+    if (user && firebaseConfigured) {
+      await updateFirebaseDisplayName(clean).catch(() => {});
+      const updatedUser: UserProfile = { ...user, displayName: clean };
+      setUser(updatedUser);
+
+      // Update workingBy (and owner/member name only when current user owns the project)
+      const now = new Date().toISOString();
+      setProjects((prev) =>
+        prev.map((p) => {
+          const isOwner = p.ownerUid === user.uid;
+          const nextLists = p.lists.map((l) => ({
+            ...l,
+            items: l.items.map((t) => ({
+              ...t,
+              workingBy: (t.workingBy || []).map((w) =>
+                w.uid === user.uid ? { ...w, name: clean } : w
+              ),
+              children: t.children.map((s) => ({
+                ...s,
+                workingBy: (s.workingBy || []).map((w) =>
+                  w.uid === user.uid ? { ...w, name: clean } : w
+                ),
+              })),
+            })),
+          }));
+
+          const nextProject: Project = {
+            ...p,
+            lists: nextLists,
+            updatedAt: now,
+            ...(isOwner
+              ? {
+                  ownerName: clean,
+                  members: p.members
+                    ? {
+                        ...p.members,
+                        [user.uid]: {
+                          ...p.members[user.uid],
+                          name: clean,
+                        },
+                      }
+                    : p.members,
+                }
+              : {}),
+          };
+          upsertCloudProject(nextProject, updatedUser).catch(() => {});
+          return nextProject;
+        })
+      );
+    }
   };
 
   const importLocalProjectsToCloud = async () => {
@@ -558,7 +643,7 @@ export const VfxStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const toggleTaskDone = (listId: string, taskId: string) => {
     const now = new Date().toISOString();
-    const checker = user?.displayName || user?.email || undefined;
+    const checker = displayName;
     mutateActiveProject((p) => ({
       ...p,
       lists: p.lists.map((l) => {
@@ -628,7 +713,7 @@ export const VfxStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const toggleSubTaskDone = (listId: string, taskId: string, subTaskId: string) => {
-    const checker = user?.displayName || user?.email || undefined;
+    const checker = displayName;
     mutateActiveProject((p) => ({
       ...p,
       lists: p.lists.map((l) =>
@@ -683,11 +768,7 @@ export const VfxStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     targetMember?: { uid: string; name: string; email?: string }
   ): WorkerRef[] => {
     const uid = targetMember?.uid || currentWorkerId;
-    const name =
-      targetMember?.name ||
-      user?.displayName ||
-      user?.email?.split('@')[0] ||
-      'You';
+    const name = targetMember?.name || displayName;
     const email = targetMember?.email ?? user?.email ?? '';
     const existing = list || [];
     if (existing.some((w) => w.uid === uid)) {
@@ -756,7 +837,7 @@ export const VfxStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     if (!clean) return;
     const comment: ChecklistComment = {
       id: makeId('cmt'),
-      author: user?.displayName || user?.email || 'You',
+      author: displayName,
       text: clean,
       createdAt: new Date().toISOString(),
     };
@@ -799,6 +880,7 @@ export const VfxStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         isLoaded,
         firebaseConfigured,
         user,
+        displayName,
         currentWorkerId,
         authLoading,
         authError,
@@ -809,6 +891,7 @@ export const VfxStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         activeProject,
         signInGoogle,
         signOutUser,
+        updateDisplayName,
         importLocalProjectsToCloud,
         generateProjectShareCode,
         disableSharing,
