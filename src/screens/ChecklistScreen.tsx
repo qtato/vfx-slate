@@ -86,6 +86,7 @@ export const ChecklistScreen: React.FC = () => {
     toggleTaskCollapsed,
     toggleSubTaskCollapsed,
     deleteSubTask,
+    updateSubTask,
     currentWorkerId,
   } = useVfxStore();
 
@@ -114,6 +115,13 @@ export const ChecklistScreen: React.FC = () => {
   const [detailTarget, setDetailTarget] = useState<{ listId: string; taskId: string } | null>(
     null
   );
+  const [editingSubTarget, setEditingSubTarget] = useState<{
+    listId: string;
+    taskId: string;
+    subId: string;
+  } | null>(null);
+  const [subTitleDraft, setSubTitleDraft] = useState('');
+  const [subDescDraft, setSubDescDraft] = useState('');
   const [confirmDeleteList, setConfirmDeleteList] = useState<VfxList | null>(null);
 
   const stats = useMemo(
@@ -198,9 +206,19 @@ export const ChecklistScreen: React.FC = () => {
               )}
             </Pressable>
 
-            <Text style={[styles.outlineNodeText, { color: theme.textPrimary }]}>
-              {sub.title}
-            </Text>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.outlineNodeText, { color: theme.textPrimary }]}>
+                {sub.title}
+              </Text>
+              {Boolean(sub.description?.trim()) && (
+                <Text
+                  style={{ color: theme.textMuted, fontSize: 11, marginTop: 1 }}
+                  numberOfLines={2}
+                >
+                  {sub.description}
+                </Text>
+              )}
+            </View>
 
             {subWorkers.length > 0 && (
               <Badge
@@ -210,6 +228,17 @@ export const ChecklistScreen: React.FC = () => {
               />
             )}
 
+            <Pressable
+              onPress={() => {
+                setEditingSubTarget({ listId, taskId, subId: sub.id });
+                setSubTitleDraft(sub.title);
+                setSubDescDraft(sub.description || '');
+              }}
+              hitSlop={6}
+              style={{ padding: 3 }}
+            >
+              <Ionicons name="create-outline" size={15} color={theme.textMuted} />
+            </Pressable>
             <Pressable
               onPress={() => {
                 setNestedAddTarget({ listId, taskId, parentSubId: sub.id });
@@ -929,18 +958,51 @@ export const ChecklistScreen: React.FC = () => {
                                             sub.done ? theme.success : theme.textMuted
                                           }
                                         />
-                                        <Text
-                                          style={[
-                                            styles.childText,
-                                            { color: theme.textSecondary },
-                                            sub.done && {
-                                              textDecorationLine: 'line-through',
-                                              color: theme.textMuted,
-                                            },
-                                          ]}
-                                        >
-                                          {sub.title}
-                                        </Text>
+                                        <View style={{ flex: 1 }}>
+                                          <Text
+                                            style={[
+                                              styles.childText,
+                                              { color: theme.textSecondary },
+                                              sub.done && {
+                                                textDecorationLine: 'line-through',
+                                                color: theme.textMuted,
+                                              },
+                                            ]}
+                                          >
+                                            {sub.title}
+                                          </Text>
+                                          {Boolean(sub.description?.trim()) && (
+                                            <Text
+                                              style={{
+                                                color: theme.textMuted,
+                                                fontSize: 11,
+                                                marginTop: 1,
+                                              }}
+                                              numberOfLines={2}
+                                            >
+                                              {sub.description}
+                                            </Text>
+                                          )}
+                                        </View>
+                                      </Pressable>
+                                      <Pressable
+                                        onPress={() => {
+                                          setEditingSubTarget({
+                                            listId: list.id,
+                                            taskId: item.id,
+                                            subId: sub.id,
+                                          });
+                                          setSubTitleDraft(sub.title);
+                                          setSubDescDraft(sub.description || '');
+                                        }}
+                                        hitSlop={6}
+                                        style={{ padding: 2 }}
+                                      >
+                                        <Ionicons
+                                          name="create-outline"
+                                          size={14}
+                                          color={theme.textMuted}
+                                        />
                                       </Pressable>
                                       {subWorkers.length > 0 && (
                                         <Badge
@@ -1376,6 +1438,102 @@ export const ChecklistScreen: React.FC = () => {
             ]}
           >
             <Text style={styles.dangerBtnText}>Delete</Text>
+          </Pressable>
+        </View>
+      </FormModal>
+
+      {/* Edit Sub-Item */}
+      <FormModal
+        visible={Boolean(editingSubTarget)}
+        title="Edit Sub-Item"
+        onClose={() => setEditingSubTarget(null)}
+      >
+        <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>Title</Text>
+        <TextInput
+          style={[
+            {
+              borderWidth: 1,
+              paddingHorizontal: 12,
+              paddingVertical: 10,
+              fontSize: 14,
+              backgroundColor: theme.surfaceElevated,
+              borderColor: theme.border,
+              color: theme.textPrimary,
+              borderRadius: theme.inputRadius,
+            },
+          ]}
+          value={subTitleDraft}
+          onChangeText={setSubTitleDraft}
+          placeholder="Sub-item title"
+          placeholderTextColor={theme.textMuted}
+          autoFocus
+        />
+        <Text style={[styles.inputLabel, { color: theme.textSecondary, marginTop: 12 }]}>
+          Description / Notes
+        </Text>
+        <TextInput
+          style={[
+            {
+              borderWidth: 1,
+              paddingHorizontal: 12,
+              paddingVertical: 10,
+              fontSize: 14,
+              minHeight: 72,
+              textAlignVertical: 'top',
+              backgroundColor: theme.surfaceElevated,
+              borderColor: theme.border,
+              color: theme.textPrimary,
+              borderRadius: theme.inputRadius,
+            },
+          ]}
+          value={subDescDraft}
+          onChangeText={setSubDescDraft}
+          placeholder="Optional notes or instructions..."
+          placeholderTextColor={theme.textMuted}
+          multiline
+          numberOfLines={3}
+        />
+        <View style={styles.confirmRow}>
+          <Pressable
+            onPress={() => {
+              if (editingSubTarget) {
+                deleteSubTask(
+                  editingSubTarget.listId,
+                  editingSubTarget.taskId,
+                  editingSubTarget.subId
+                );
+              }
+              setEditingSubTarget(null);
+            }}
+            style={[
+              styles.dangerBtn,
+              { backgroundColor: theme.dangerSoft, borderRadius: theme.buttonRadius },
+            ]}
+          >
+            <Text style={[styles.dangerBtnText, { color: theme.danger }]}>Delete</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => {
+              if (editingSubTarget && subTitleDraft.trim()) {
+                updateSubTask(
+                  editingSubTarget.listId,
+                  editingSubTarget.taskId,
+                  editingSubTarget.subId,
+                  { title: subTitleDraft.trim(), description: subDescDraft }
+                );
+              }
+              setEditingSubTarget(null);
+            }}
+            style={{
+              flex: 1,
+              paddingVertical: 12,
+              alignItems: 'center',
+              justifyContent: 'center',
+              backgroundColor: theme.accent,
+              borderRadius: theme.buttonRadius,
+            }}
+          >
+            <Text style={{ color: theme.bg, fontWeight: '700', fontSize: 14 }}>Save</Text>
           </Pressable>
         </View>
       </FormModal>

@@ -124,6 +124,12 @@ interface VfxStoreContextValue {
     subTaskId: string,
     title: string
   ) => void;
+  updateSubTask: (
+    listId: string,
+    taskId: string,
+    subTaskId: string,
+    patch: { title?: string; description?: string }
+  ) => void;
 
   toggleWorkingOnTask: (
     listId: string,
@@ -643,7 +649,7 @@ export const VfxStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                   ? t
                   : {
                       ...t,
-                      title: patch.title !== undefined ? patch.title.trim() || t.title : t.title,
+                      title: patch.title !== undefined ? patch.title : t.title,
                       description:
                         patch.description !== undefined ? patch.description : t.description,
                       important:
@@ -871,6 +877,37 @@ export const VfxStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }));
   };
 
+  const updateSubTask: VfxStoreContextValue['updateSubTask'] = (
+    listId,
+    taskId,
+    subTaskId,
+    patch
+  ) => {
+    mutateActiveProject((p) => ({
+      ...p,
+      lists: p.lists.map((l) =>
+        l.id !== listId
+          ? l
+          : {
+              ...l,
+              items: l.items.map((t) =>
+                t.id !== taskId
+                  ? t
+                  : {
+                      ...t,
+                      children: mapSubTree(t.children, subTaskId, (s) => ({
+                        ...s,
+                        title: patch.title !== undefined ? patch.title : s.title,
+                        description:
+                          patch.description !== undefined ? patch.description : s.description,
+                      })),
+                    }
+              ),
+            }
+      ),
+    }));
+  };
+
   const updateSubTaskTitle = (
     listId: string,
     taskId: string,
@@ -1057,6 +1094,7 @@ export const VfxStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         toggleTaskCollapsed,
         toggleSubTaskCollapsed,
         updateSubTaskTitle,
+        updateSubTask,
         toggleWorkingOnTask,
         toggleWorkingOnSubTask,
         addTaskComment,

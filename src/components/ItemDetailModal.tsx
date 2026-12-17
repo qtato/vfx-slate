@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useVfxStore } from '../context/VfxStoreContext';
@@ -7,7 +7,7 @@ import { useTheme } from '../theme/ThemeContext';
 import { Badge } from './Badge';
 import { FormModal } from './FormModal';
 import { colors, radii, spacing } from '../theme/colors';
-import type { ChecklistTask } from '../types/vfx';
+import type { ChecklistTask, SubTask } from '../types/vfx';
 
 interface ItemDetailModalProps {
   visible: boolean;
@@ -29,6 +29,8 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
     updateTask,
     deleteTask,
     addSubTask,
+    addNestedSubTask,
+    updateSubTask,
     toggleSubTaskDone,
     deleteSubTask,
     toggleWorkingOnTask,
@@ -38,8 +40,24 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
   } = useVfxStore();
 
   const { theme } = useTheme();
+  const [titleDraft, setTitleDraft] = useState('');
+  const [descDraft, setDescDraft] = useState('');
+  const [editingSubId, setEditingSubId] = useState<string | null>(null);
+  const [subTitleDraft, setSubTitleDraft] = useState('');
+  const [subDescDraft, setSubDescDraft] = useState('');
+  const [addingUnderSubId, setAddingUnderSubId] = useState<string | null>(null);
+  const [nestedSubTitle, setNestedSubTitle] = useState('');
   const [newSubTitle, setNewSubTitle] = useState('');
   const [newComment, setNewComment] = useState('');
+
+  useEffect(() => {
+    if (task) {
+      setTitleDraft(task.title);
+      setDescDraft(task.description || '');
+      setEditingSubId(null);
+      setAddingUnderSubId(null);
+    }
+  }, [task?.id]);
 
   if (!listId || !task) return null;
 
@@ -208,24 +226,58 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
       )}
 
       {/* Title & Description */}
-      <Text style={styles.label}>Title</Text>
+      <Text style={[styles.label, { color: theme.textSecondary }]}>Title</Text>
       <TextInput
-        style={styles.input}
-        value={task.title}
-        onChangeText={(txt) => updateTask(listId, task.id, { title: txt })}
+        style={[
+          styles.input,
+          {
+            backgroundColor: theme.surfaceElevated,
+            borderColor: theme.border,
+            color: theme.textPrimary,
+            borderRadius: theme.inputRadius,
+          },
+        ]}
+        value={titleDraft}
+        onChangeText={(txt) => {
+          setTitleDraft(txt);
+          if (txt.trim()) {
+            updateTask(listId, task.id, { title: txt });
+          }
+        }}
+        onBlur={() => {
+          const clean = titleDraft.trim();
+          if (clean) {
+            updateTask(listId, task.id, { title: clean });
+            setTitleDraft(clean);
+          } else {
+            setTitleDraft(task.title);
+          }
+        }}
         placeholder="Item title"
-        placeholderTextColor={colors.textMuted}
+        placeholderTextColor={theme.textMuted}
       />
 
-      <Text style={styles.label}>Description</Text>
+      <Text style={[styles.label, { color: theme.textSecondary }]}>Description</Text>
       <TextInput
-        style={[styles.input, styles.textArea]}
+        style={[
+          styles.input,
+          styles.textArea,
+          {
+            backgroundColor: theme.surfaceElevated,
+            borderColor: theme.border,
+            color: theme.textPrimary,
+            borderRadius: theme.inputRadius,
+          },
+        ]}
         multiline
         numberOfLines={3}
-        value={task.description}
-        onChangeText={(txt) => updateTask(listId, task.id, { description: txt })}
+        value={descDraft}
+        onChangeText={(txt) => {
+          setDescDraft(txt);
+          updateTask(listId, task.id, { description: txt });
+        }}
         placeholder="Add instructions, specs, or notes for this item..."
-        placeholderTextColor={colors.textMuted}
+        placeholderTextColor={theme.textMuted}
       />
 
       {/* Sub-Items (Children) */}
@@ -234,67 +286,224 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
           Sub-Items / Children ({task.children.filter((c) => c.done).length}/
           {task.children.length})
         </Text>
-        {task.children.map((sub) => {
-          const subWorkers = !sub.done ? sub.workingBy || [] : [];
-          const iAmWorkingSub = subWorkers.some((w) => w.uid === currentWorkerId);
-          return (
-            <View
-              key={sub.id}
-              style={[
-                styles.subRow,
-                {
-                  backgroundColor: theme.surfaceElevated,
-                  borderColor: subWorkers.length > 0 ? theme.info : theme.border,
-                },
-              ]}
-            >
-              <Pressable
-                onPress={() => toggleSubTaskDone(listId, task.id, sub.id)}
-                style={styles.subCheckArea}
-              >
-                <Ionicons
-                  name={sub.done ? 'checkbox' : 'square-outline'}
-                  size={20}
-                  color={sub.done ? theme.success : theme.textMuted}
-                />
-                <View style={{ flex: 1, gap: 2 }}>
-                  <Text
+        {(() => {
+          const renderSubTree = (nodes: SubTask[], depth: number): React.ReactNode =>
+            nodes.map((sub) => {
+              const subWorkers = !sub.done ? sub.workingBy || [] : [];
+              const iAmWorkingSub = subWorkers.some((w) => w.uid === currentWorkerId);
+              const isEditingThis = editingSubId === sub.id;
+              const isAddingHere = addingUnderSubId === sub.id;
+
+              return (
+                <View key={sub.id} style={{ marginLeft: Math.min(depth, 4) * 14, gap: 6 }}>
+                  <View
                     style={[
-                      styles.subTitle,
-                      { color: theme.textPrimary },
-                      sub.done && styles.subTitleDone,
+                      styles.subRow,
+                      {
+                        backgroundColor: theme.surfaceElevated,
+                        borderColor: subWorkers.length > 0 ? theme.info : theme.border,
+                      },
                     ]}
                   >
-                    {sub.title}
-                  </Text>
-                  {subWorkers.length > 0 && (
-                    <Badge
-                      label={`● ${formatWorkersLabel(subWorkers, currentWorkerId)}`}
-                      color={theme.info}
-                      bgColor={theme.infoSoft}
-                    />
+                    <Pressable
+                      onPress={() => toggleSubTaskDone(listId, task.id, sub.id)}
+                      style={styles.subCheckArea}
+                    >
+                      <Ionicons
+                        name={sub.done ? 'checkbox' : 'square-outline'}
+                        size={20}
+                        color={sub.done ? theme.success : theme.textMuted}
+                      />
+                      <View style={{ flex: 1, gap: 2 }}>
+                        <Text
+                          style={[
+                            styles.subTitle,
+                            { color: theme.textPrimary },
+                            sub.done && styles.subTitleDone,
+                          ]}
+                        >
+                          {sub.title}
+                        </Text>
+                        {Boolean(sub.description?.trim()) && (
+                          <Text style={{ color: theme.textMuted, fontSize: 11 }}>
+                            {sub.description}
+                          </Text>
+                        )}
+                        {subWorkers.length > 0 && (
+                          <Badge
+                            label={`● ${formatWorkersLabel(subWorkers, currentWorkerId)}`}
+                            color={theme.info}
+                            bgColor={theme.infoSoft}
+                          />
+                        )}
+                      </View>
+                    </Pressable>
+                    <Pressable
+                      onPress={() => {
+                        if (isEditingThis) {
+                          setEditingSubId(null);
+                        } else {
+                          setEditingSubId(sub.id);
+                          setSubTitleDraft(sub.title);
+                          setSubDescDraft(sub.description || '');
+                        }
+                      }}
+                      hitSlop={6}
+                      style={{ padding: 4 }}
+                    >
+                      <Ionicons
+                        name={isEditingThis ? 'checkmark-circle' : 'create-outline'}
+                        size={16}
+                        color={isEditingThis ? theme.accent : theme.textMuted}
+                      />
+                    </Pressable>
+                    <Pressable
+                      onPress={() => {
+                        setAddingUnderSubId(isAddingHere ? null : sub.id);
+                        setNestedSubTitle('');
+                      }}
+                      hitSlop={6}
+                      style={{ padding: 4 }}
+                    >
+                      <Ionicons name="add-circle-outline" size={16} color={theme.accent} />
+                    </Pressable>
+                    {!sub.done && (
+                      <Pressable
+                        onPress={() => toggleWorkingOnSubTask(listId, task.id, sub.id)}
+                        hitSlop={6}
+                        style={{ padding: 4 }}
+                      >
+                        <Ionicons
+                          name={iAmWorkingSub ? 'hand-left' : 'hand-left-outline'}
+                          size={16}
+                          color={iAmWorkingSub ? theme.info : theme.textMuted}
+                        />
+                      </Pressable>
+                    )}
+                    <Pressable onPress={() => deleteSubTask(listId, task.id, sub.id)} hitSlop={8}>
+                      <Ionicons name="close" size={16} color={theme.textMuted} />
+                    </Pressable>
+                  </View>
+
+                  {isEditingThis && (
+                    <View
+                      style={{
+                        backgroundColor: theme.surface,
+                        borderColor: theme.border,
+                        borderWidth: 1,
+                        borderRadius: theme.inputRadius,
+                        padding: 10,
+                        gap: 8,
+                      }}
+                    >
+                      <TextInput
+                        style={[
+                          styles.input,
+                          {
+                            backgroundColor: theme.surfaceElevated,
+                            borderColor: theme.border,
+                            color: theme.textPrimary,
+                            borderRadius: theme.inputRadius,
+                          },
+                        ]}
+                        value={subTitleDraft}
+                        onChangeText={setSubTitleDraft}
+                        placeholder="Sub-item title"
+                        placeholderTextColor={theme.textMuted}
+                      />
+                      <TextInput
+                        style={[
+                          styles.input,
+                          {
+                            backgroundColor: theme.surfaceElevated,
+                            borderColor: theme.border,
+                            color: theme.textPrimary,
+                            borderRadius: theme.inputRadius,
+                            minHeight: 54,
+                            textAlignVertical: 'top',
+                          },
+                        ]}
+                        multiline
+                        value={subDescDraft}
+                        onChangeText={setSubDescDraft}
+                        placeholder="Sub-item description / notes..."
+                        placeholderTextColor={theme.textMuted}
+                      />
+                      <View style={{ flexDirection: 'row', gap: 8, justifyContent: 'flex-end' }}>
+                        <Pressable
+                          onPress={() => setEditingSubId(null)}
+                          style={{ paddingHorizontal: 12, paddingVertical: 6 }}
+                        >
+                          <Text style={{ color: theme.textMuted, fontWeight: '600' }}>Cancel</Text>
+                        </Pressable>
+                        <Pressable
+                          onPress={() => {
+                            if (subTitleDraft.trim()) {
+                              updateSubTask(listId, task.id, sub.id, {
+                                title: subTitleDraft.trim(),
+                                description: subDescDraft,
+                              });
+                            }
+                            setEditingSubId(null);
+                          }}
+                          style={{
+                            backgroundColor: theme.accent,
+                            borderRadius: theme.buttonRadius,
+                            paddingHorizontal: 14,
+                            paddingVertical: 6,
+                          }}
+                        >
+                          <Text style={{ color: theme.bg, fontWeight: '700' }}>Save</Text>
+                        </Pressable>
+                      </View>
+                    </View>
                   )}
+
+                  {isAddingHere && (
+                    <View style={styles.inlineAddRow}>
+                      <TextInput
+                        style={[
+                          styles.input,
+                          {
+                            flex: 1,
+                            backgroundColor: theme.surfaceElevated,
+                            borderColor: theme.border,
+                            color: theme.textPrimary,
+                            borderRadius: theme.inputRadius,
+                          },
+                        ]}
+                        placeholder="Add nested sub-item..."
+                        placeholderTextColor={theme.textMuted}
+                        value={nestedSubTitle}
+                        onChangeText={setNestedSubTitle}
+                        onSubmitEditing={() => {
+                          if (!nestedSubTitle.trim()) return;
+                          addNestedSubTask(listId, task.id, sub.id, nestedSubTitle);
+                          setNestedSubTitle('');
+                          setAddingUnderSubId(null);
+                        }}
+                      />
+                      <Pressable
+                        onPress={() => {
+                          if (!nestedSubTitle.trim()) return;
+                          addNestedSubTask(listId, task.id, sub.id, nestedSubTitle);
+                          setNestedSubTitle('');
+                          setAddingUnderSubId(null);
+                        }}
+                        style={[styles.inlineAddBtn, { backgroundColor: theme.accent }]}
+                      >
+                        <Ionicons name="add" size={20} color={theme.bg} />
+                      </Pressable>
+                    </View>
+                  )}
+
+                  {sub.children && sub.children.length > 0 && renderSubTree(sub.children, depth + 1)}
                 </View>
-              </Pressable>
-              {!sub.done && (
-                <Pressable
-                  onPress={() => toggleWorkingOnSubTask(listId, task.id, sub.id)}
-                  hitSlop={6}
-                  style={{ padding: 4 }}
-                >
-                  <Ionicons
-                    name={iAmWorkingSub ? 'hand-left' : 'hand-left-outline'}
-                    size={16}
-                    color={iAmWorkingSub ? theme.info : theme.textMuted}
-                  />
-                </Pressable>
-              )}
-              <Pressable onPress={() => deleteSubTask(listId, task.id, sub.id)} hitSlop={8}>
-                <Ionicons name="close" size={16} color={theme.textMuted} />
-              </Pressable>
-            </View>
-          );
-        })}
+              );
+            });
+
+          return renderSubTree(task.children, 0);
+        })()}
 
         <View style={styles.inlineAddRow}>
           <TextInput
