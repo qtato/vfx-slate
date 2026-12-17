@@ -13,6 +13,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useVfxStore } from '../context/VfxStoreContext';
 import { useTheme } from '../theme/ThemeContext';
 import { webData } from '../theme/webProps';
+import { useDesktopColumns, useIsDesktop } from '../hooks/useIsDesktop';
 import { VFX_LIST_PRESETS, type VfxListPresetId } from '../data/templates';
 import { getListStats, getProjectStats } from '../utils/exportReport';
 import { Badge } from '../components/Badge';
@@ -54,6 +55,8 @@ const LIST_MODE_OPTIONS: Array<{
 
 export const ChecklistScreen: React.FC = () => {
   const { theme } = useTheme();
+  const isDesktop = useIsDesktop();
+  const cols = useDesktopColumns();
   const {
     projects,
     activeProject,
@@ -238,7 +241,12 @@ export const ChecklistScreen: React.FC = () => {
         </View>
       </View>
 
-      <ScrollView contentContainerStyle={styles.scrollContent}>
+      <ScrollView
+        contentContainerStyle={[
+          styles.scrollContent,
+          isDesktop && styles.scrollContentDesktop,
+        ]}
+      >
         {/* Progress & Filter Card */}
         <View
           {...webData({ role: 'card' })}
@@ -249,6 +257,7 @@ export const ChecklistScreen: React.FC = () => {
               borderColor: theme.border,
               borderRadius: theme.cardRadius,
             },
+            isDesktop && styles.summaryCardDesktop,
           ]}
         >
           <View style={styles.rowBetween}>
@@ -325,7 +334,8 @@ export const ChecklistScreen: React.FC = () => {
             </Text>
           </View>
         ) : (
-          activeProject.lists.map((list) => {
+          <View style={isDesktop ? styles.desktopGrid : styles.mobileStack}>
+            {activeProject.lists.map((list) => {
             const lStats = getListStats(list);
             const mode = lStats.mode;
             const isChoice = mode === 'single_choice' || mode === 'multi_choice';
@@ -352,6 +362,11 @@ export const ChecklistScreen: React.FC = () => {
                     backgroundColor: theme.surface,
                     borderColor: theme.border,
                     borderRadius: theme.cardRadius,
+                  },
+                  isDesktop && {
+                    width: cols === 3 ? '32%' : '48.8%',
+                    minWidth: 320,
+                    flexGrow: 1,
                   },
                 ]}
               >
@@ -631,7 +646,8 @@ export const ChecklistScreen: React.FC = () => {
                 )}
               </View>
             );
-          })
+          })}
+          </View>
         )}
 
         <Pressable
@@ -1038,6 +1054,22 @@ const styles = StyleSheet.create({
   },
   addListBtnText: { fontSize: 13, fontWeight: '800' },
   scrollContent: { padding: spacing.lg, gap: spacing.md, paddingBottom: 32 },
+  scrollContentDesktop: {
+    padding: 24,
+    maxWidth: 1440,
+    width: '100%',
+    alignSelf: 'center',
+  },
+  mobileStack: { gap: spacing.md },
+  desktopGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'flex-start',
+    gap: 16,
+  },
+  summaryCardDesktop: {
+    width: '100%',
+  },
   summaryCard: {
     padding: spacing.md,
     borderWidth: 1,

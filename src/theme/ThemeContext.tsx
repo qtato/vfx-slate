@@ -166,6 +166,33 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         box-shadow: 0 0 18px rgba(168, 85, 247, 0.16), inset 0 1px 0 rgba(34, 211, 238, 0.18);
         transition: transform 160ms ease;
       }
+
+      /* Desktop (>= 900px) */
+      @media (min-width: 900px) {
+        [data-safe="top"] {
+          padding-top: 16px !important;
+        }
+        [data-vibe="modern"] [data-role="sidebar"] {
+          backdrop-filter: blur(28px) saturate(190%);
+          -webkit-backdrop-filter: blur(28px) saturate(190%);
+          box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.14);
+        }
+        [data-vibe="traditional"] [data-role="sidebar"] {
+          border-right: 2px solid #404040 !important;
+          box-shadow: inset -1px 0 0 #808080;
+        }
+        ::-webkit-scrollbar {
+          width: 8px;
+          height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+          background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+          background: rgba(148, 163, 184, 0.25);
+          border-radius: 999px;
+        }
+      }
     `;
   }, [vibe, theme.bg, theme.headerBg]);
 

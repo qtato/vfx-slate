@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeContext';
+import { useIsDesktop } from '../hooks/useIsDesktop';
 import { spacing } from '../theme/colors';
 
 interface FormModalProps {
@@ -27,10 +28,16 @@ export const FormModal: React.FC<FormModalProps> = ({
   children,
 }) => {
   const { theme } = useTheme();
+  const isDesktop = useIsDesktop();
   return (
-    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
+    <Modal
+      visible={visible}
+      animationType={isDesktop ? 'fade' : 'slide'}
+      transparent
+      onRequestClose={onClose}
+    >
       <KeyboardAvoidingView
-        style={styles.overlay}
+        style={[styles.overlay, isDesktop && styles.overlayDesktop]}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <View
@@ -41,6 +48,13 @@ export const FormModal: React.FC<FormModalProps> = ({
               borderColor: theme.border,
               borderTopLeftRadius: theme.cardRadius + 4,
               borderTopRightRadius: theme.cardRadius + 4,
+            },
+            isDesktop && {
+              width: '100%',
+              maxWidth: 540,
+              maxHeight: '84%',
+              borderRadius: theme.cardRadius + 4,
+              borderWidth: 1,
             },
           ]}
         >
@@ -68,6 +82,11 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.65)',
     justifyContent: 'flex-end',
+  },
+  overlayDesktop: {
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 24,
   },
   sheet: {
     borderTopWidth: 1,

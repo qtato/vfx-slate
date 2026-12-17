@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useVfxStore } from '../context/VfxStoreContext';
 import { useTheme } from '../theme/ThemeContext';
 import { webData } from '../theme/webProps';
+import { useDesktopColumns, useIsDesktop } from '../hooks/useIsDesktop';
 import { getProjectStats } from '../utils/exportReport';
 import { Badge } from '../components/Badge';
 import { FormModal } from '../components/FormModal';
@@ -19,6 +20,8 @@ interface ProjectsScreenProps {
 
 export const ProjectsScreen: React.FC<ProjectsScreenProps> = ({ onOpenChecklist }) => {
   const { theme } = useTheme();
+  const isDesktop = useIsDesktop();
+  const cols = useDesktopColumns();
   const {
     projects,
     activeProject,
@@ -104,7 +107,12 @@ export const ProjectsScreen: React.FC<ProjectsScreenProps> = ({ onOpenChecklist 
         </View>
       </View>
 
-      <ScrollView contentContainerStyle={styles.scrollContent}>
+      <ScrollView
+        contentContainerStyle={[
+          styles.scrollContent,
+          isDesktop && styles.scrollContentDesktop,
+        ]}
+      >
         <View style={styles.syncPillRow}>
           <Badge
             label={
@@ -130,7 +138,8 @@ export const ProjectsScreen: React.FC<ProjectsScreenProps> = ({ onOpenChecklist 
           )}
         </View>
 
-        {projects.map((proj) => {
+        <View style={isDesktop ? styles.desktopGrid : styles.mobileStack}>
+          {projects.map((proj) => {
           const stats = getProjectStats(proj);
           const isCurrent = activeProject?.id === proj.id;
           const crewCount = Object.keys(proj.members || {}).length;
@@ -148,6 +157,11 @@ export const ProjectsScreen: React.FC<ProjectsScreenProps> = ({ onOpenChecklist 
                   backgroundColor: theme.surface,
                   borderColor: isCurrent ? theme.accent : theme.border,
                   borderRadius: theme.cardRadius,
+                },
+                isDesktop && {
+                  width: cols === 3 ? '32%' : '48.8%',
+                  minWidth: 300,
+                  flexGrow: 1,
                 },
               ]}
             >
@@ -223,6 +237,7 @@ export const ProjectsScreen: React.FC<ProjectsScreenProps> = ({ onOpenChecklist 
             </Pressable>
           );
         })}
+        </View>
       </ScrollView>
 
       {/* New / Edit Project Modal */}
@@ -371,6 +386,19 @@ const styles = StyleSheet.create({
   },
   joinBtnText: { color: colors.accent, fontSize: 12, fontWeight: '700' },
   scrollContent: { padding: spacing.lg, gap: spacing.md, paddingBottom: 40 },
+  scrollContentDesktop: {
+    padding: 24,
+    maxWidth: 1320,
+    width: '100%',
+    alignSelf: 'center',
+  },
+  mobileStack: { gap: spacing.md },
+  desktopGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'flex-start',
+    gap: 16,
+  },
   syncPillRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   linkText: { color: colors.accent, fontSize: 13, fontWeight: '600' },
   projectCard: {

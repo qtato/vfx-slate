@@ -13,6 +13,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useVfxStore } from '../context/VfxStoreContext';
 import { useTheme } from '../theme/ThemeContext';
 import { webData } from '../theme/webProps';
+import { useIsDesktop } from '../hooks/useIsDesktop';
 import { ThemePickerModal } from '../components/ThemePickerModal';
 import {
   exportCsvFile,
@@ -28,6 +29,7 @@ import { colors, radii, spacing } from '../theme/colors';
 
 export const SyncExportScreen: React.FC = () => {
   const { theme } = useTheme();
+  const isDesktop = useIsDesktop();
   const {
     projects,
     activeProject,
@@ -130,7 +132,12 @@ export const SyncExportScreen: React.FC = () => {
         />
       </View>
 
-      <ScrollView contentContainerStyle={styles.scrollContent}>
+      <ScrollView
+        contentContainerStyle={[
+          styles.scrollContent,
+          isDesktop && styles.scrollContentDesktop,
+        ]}
+      >
         {/* UI Vibe & Colors */}
         <View
           {...webData({ role: 'card' })}
@@ -309,6 +316,12 @@ const styles = StyleSheet.create({
   },
   headerTitle: { color: colors.textPrimary, fontSize: 16, fontWeight: '800' },
   scrollContent: { padding: spacing.lg, gap: spacing.md, paddingBottom: 40 },
+  scrollContentDesktop: {
+    padding: 24,
+    maxWidth: 960,
+    width: '100%',
+    alignSelf: 'center',
+  },
   card: {
     backgroundColor: colors.surface,
     borderRadius: radii.lg,
