@@ -19,6 +19,8 @@ export interface SubTask {
   description?: string;
   checkedBy?: string;
   workingBy?: WorkerRef[];
+  collapsed?: boolean;
+  children?: SubTask[];
 }
 
 export interface ChecklistTask {
@@ -30,12 +32,13 @@ export interface ChecklistTask {
   checkedBy?: string;
   checkedAt?: string;
   workingBy?: WorkerRef[];
+  collapsed?: boolean;
   comments: ChecklistComment[];
   children: SubTask[];
   createdAt: string;
 }
 
-export type ListMode = 'checklist' | 'single_choice' | 'multi_choice';
+export type ListMode = 'checklist' | 'single_choice' | 'multi_choice' | 'outline';
 
 export interface VfxList {
   id: string;

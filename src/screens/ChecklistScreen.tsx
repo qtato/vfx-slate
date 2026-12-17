@@ -27,7 +27,7 @@ import { ProgressBar } from '../components/ProgressBar';
 import { ShareProjectModal } from '../components/ShareProjectModal';
 import { ThemePickerModal } from '../components/ThemePickerModal';
 import { radii, spacing } from '../theme/colors';
-import type { ListMode, VfxList } from '../types/vfx';
+import type { ListMode, SubTask, VfxList } from '../types/vfx';
 
 const NATIVE_TOP_PAD = 12;
 
@@ -55,6 +55,12 @@ const LIST_MODE_OPTIONS: Array<{
     desc: 'Choose 1 or more options',
     icon: 'checkmark-done-circle-outline',
   },
+  {
+    id: 'outline',
+    label: 'Nested List',
+    desc: 'Collapsible items & sub-items',
+    icon: 'git-branch-outline',
+  },
 ];
 
 export const ChecklistScreen: React.FC = () => {
@@ -76,12 +82,22 @@ export const ChecklistScreen: React.FC = () => {
     toggleSubTaskDone,
     toggleWorkingOnTask,
     toggleWorkingOnSubTask,
+    addNestedSubTask,
+    toggleTaskCollapsed,
+    toggleSubTaskCollapsed,
+    deleteSubTask,
     currentWorkerId,
   } = useVfxStore();
 
   const [filter, setFilter] = useState<'all' | 'todo' | 'working' | 'done'>('all');
   const [search, setSearch] = useState('');
   const [quickInputs, setQuickInputs] = useState<Record<string, string>>({});
+  const [nestedAddTarget, setNestedAddTarget] = useState<{
+    listId: string;
+    taskId: string;
+    parentSubId: string | null;
+  } | null>(null);
+  const [nestedInputText, setNestedInputText] = useState('');
 
   // Modals
   const [showProjectPicker, setShowProjectPicker] = useState(false);
@@ -123,6 +139,152 @@ export const ChecklistScreen: React.FC = () => {
     if (!val) return;
     addTask(listId, { title: val });
     setQuickInputs((prev) => ({ ...prev, [listId]: '' }));
+  };
+
+  const handleAddNested = () => {
+    if (!nestedAddTarget || !nestedInputText.trim()) return;
+    addNestedSubTask(
+      nestedAddTarget.listId,
+      nestedAddTarget.taskId,
+      nestedAddTarget.parentSubId,
+      nestedInputText
+    );
+    setNestedInputText('');
+    setNestedAddTarget(null);
+  };
+
+  const renderOutlineChildren = (
+    listId: string,
+    taskId: string,
+    nodes: SubTask[],
+    depth: number
+  ): React.ReactNode => {
+    return nodes.map((sub) => {
+      const hasKids = (sub.children?.length || 0) > 0;
+      const subWorkers = sub.workingBy || [];
+      const iAmWorkingSub = subWorkers.some((w) => w.uid === currentWorkerId);
+      const isAddingHere =
+        nestedAddTarget?.listId === listId &&
+        nestedAddTarget?.taskId === taskId &&
+        nestedAddTarget?.parentSubId === sub.id;
+
+      return (
+        <View
+          key={sub.id}
+          style={[
+            styles.outlineNodeWrap,
+            {
+              marginLeft: Math.min(depth, 5) * 14,
+              borderLeftColor: theme.border,
+            },
+          ]}
+        >
+          <View style={styles.outlineNodeRow}>
+            <Pressable
+              onPress={() =>
+                hasKids ? toggleSubTaskCollapsed(listId, taskId, sub.id) : undefined
+              }
+              hitSlop={6}
+              style={styles.outlineChevron}
+            >
+              {hasKids ? (
+                <Ionicons
+                  name={sub.collapsed ? 'chevron-forward' : 'chevron-down'}
+                  size={15}
+                  color={theme.accent}
+                />
+              ) : (
+                <Text style={[styles.bulletDot, { color: theme.accent }]}>•</Text>
+              )}
+            </Pressable>
+
+            <Text style={[styles.outlineNodeText, { color: theme.textPrimary }]}>
+              {sub.title}
+            </Text>
+
+            {subWorkers.length > 0 && (
+              <Badge
+                label={`● ${formatWorkersLabel(subWorkers, currentWorkerId)}`}
+                color={theme.info}
+                bgColor={theme.infoSoft}
+              />
+            )}
+
+            <Pressable
+              onPress={() => {
+                setNestedAddTarget({ listId, taskId, parentSubId: sub.id });
+                setNestedInputText('');
+              }}
+              hitSlop={6}
+              style={{ padding: 3 }}
+            >
+              <Ionicons name="add-circle-outline" size={16} color={theme.accent} />
+            </Pressable>
+            <Pressable
+              onPress={() => toggleWorkingOnSubTask(listId, taskId, sub.id)}
+              hitSlop={6}
+              style={{ padding: 3 }}
+            >
+              <Ionicons
+                name={iAmWorkingSub ? 'hand-left' : 'hand-left-outline'}
+                size={14}
+                color={iAmWorkingSub ? theme.info : theme.textMuted}
+              />
+            </Pressable>
+            <Pressable
+              onPress={() => deleteSubTask(listId, taskId, sub.id)}
+              hitSlop={6}
+              style={{ padding: 3 }}
+            >
+              <Ionicons name="close" size={15} color={theme.textMuted} />
+            </Pressable>
+          </View>
+
+          {isAddingHere && (
+            <View style={styles.nestedInputRow}>
+              <TextInput
+                {...webData({ role: 'input' })}
+                style={[
+                  styles.nestedInput,
+                  {
+                    backgroundColor: theme.surfaceElevated,
+                    borderColor: theme.accent,
+                    borderRadius: theme.inputRadius,
+                    color: theme.textPrimary,
+                  },
+                ]}
+                placeholder={`Add sub-item under "${sub.title}"...`}
+                placeholderTextColor={theme.textMuted}
+                value={nestedInputText}
+                onChangeText={setNestedInputText}
+                onSubmitEditing={handleAddNested}
+                autoFocus
+              />
+              <Pressable
+                onPress={handleAddNested}
+                style={[
+                  styles.nestedAddBtn,
+                  { backgroundColor: theme.accent, borderRadius: theme.buttonRadius },
+                ]}
+              >
+                <Ionicons name="add" size={18} color={theme.accentText} />
+              </Pressable>
+              <Pressable
+                onPress={() => setNestedAddTarget(null)}
+                hitSlop={6}
+                style={{ padding: 4 }}
+              >
+                <Ionicons name="close" size={18} color={theme.textMuted} />
+              </Pressable>
+            </View>
+          )}
+
+          {hasKids &&
+            !sub.collapsed &&
+            renderOutlineChildren(listId, taskId, sub.children!, depth + 1)}
+        </View>
+      );
+    });
   };
 
   const openNewList = () => {
@@ -351,11 +513,16 @@ export const ChecklistScreen: React.FC = () => {
             {activeProject.lists.map((list) => {
             const lStats = getListStats(list);
             const mode = lStats.mode;
+            const isOutline = mode === 'outline';
             const isChoice = mode === 'single_choice' || mode === 'multi_choice';
             const q = search.trim().toLowerCase();
             const visibleItems = list.items.filter((item) => {
-              if (filter === 'todo' && item.done) return false;
-              if (filter === 'done' && !item.done) return false;
+              if (!isOutline) {
+                if (filter === 'todo' && item.done) return false;
+                if (filter === 'done' && !item.done) return false;
+              } else if (filter === 'done') {
+                return false;
+              }
               if (filter === 'working') {
                 const itemWorking = !item.done && (item.workingBy?.length || 0) > 0;
                 const subWorking = item.children.some(
@@ -481,46 +648,76 @@ export const ChecklistScreen: React.FC = () => {
                             ]}
                           >
                             <View style={styles.itemRow}>
-                              <Pressable
-                                onPress={() => handleToggleItem(list.id, item.id)}
-                                style={[
-                                  mode === 'single_choice'
-                                    ? styles.radioOuter
-                                    : mode === 'multi_choice'
-                                    ? styles.multiCircle
-                                    : styles.checkbox,
-                                  {
-                                    borderColor: item.done
-                                      ? isChoice
-                                        ? theme.accent
-                                        : theme.success
-                                      : theme.textMuted,
-                                    backgroundColor:
-                                      item.done && mode !== 'single_choice'
+                              {isOutline ? (
+                                <Pressable
+                                  onPress={() =>
+                                    item.children.length > 0
+                                      ? toggleTaskCollapsed(list.id, item.id)
+                                      : undefined
+                                  }
+                                  hitSlop={6}
+                                  style={styles.outlineChevron}
+                                >
+                                  {item.children.length > 0 ? (
+                                    <Ionicons
+                                      name={
+                                        item.collapsed
+                                          ? 'chevron-forward'
+                                          : 'chevron-down'
+                                      }
+                                      size={17}
+                                      color={theme.accent}
+                                    />
+                                  ) : (
+                                    <Text
+                                      style={[styles.bulletDot, { color: theme.accent }]}
+                                    >
+                                      •
+                                    </Text>
+                                  )}
+                                </Pressable>
+                              ) : (
+                                <Pressable
+                                  onPress={() => handleToggleItem(list.id, item.id)}
+                                  style={[
+                                    mode === 'single_choice'
+                                      ? styles.radioOuter
+                                      : mode === 'multi_choice'
+                                      ? styles.multiCircle
+                                      : styles.checkbox,
+                                    {
+                                      borderColor: item.done
                                         ? isChoice
                                           ? theme.accent
                                           : theme.success
-                                        : 'transparent',
-                                  },
-                                ]}
-                                hitSlop={6}
-                              >
-                                {item.done && mode === 'single_choice' && (
-                                  <View
-                                    style={[
-                                      styles.radioInner,
-                                      { backgroundColor: theme.accent },
-                                    ]}
-                                  />
-                                )}
-                                {item.done && mode !== 'single_choice' && (
-                                  <Ionicons
-                                    name="checkmark"
-                                    size={16}
-                                    color={isChoice ? theme.accentText : '#FFFFFF'}
-                                  />
-                                )}
-                              </Pressable>
+                                        : theme.textMuted,
+                                      backgroundColor:
+                                        item.done && mode !== 'single_choice'
+                                          ? isChoice
+                                            ? theme.accent
+                                            : theme.success
+                                          : 'transparent',
+                                    },
+                                  ]}
+                                  hitSlop={6}
+                                >
+                                  {item.done && mode === 'single_choice' && (
+                                    <View
+                                      style={[
+                                        styles.radioInner,
+                                        { backgroundColor: theme.accent },
+                                      ]}
+                                    />
+                                  )}
+                                  {item.done && mode !== 'single_choice' && (
+                                    <Ionicons
+                                      name="checkmark"
+                                      size={16}
+                                      color={isChoice ? theme.accentText : '#FFFFFF'}
+                                    />
+                                  )}
+                                </Pressable>
+                              )}
 
                               <Pressable
                                 onPress={() =>
@@ -593,6 +790,26 @@ export const ChecklistScreen: React.FC = () => {
                                 </View>
                               </Pressable>
 
+                              {isOutline && (
+                                <Pressable
+                                  onPress={() => {
+                                    setNestedAddTarget({
+                                      listId: list.id,
+                                      taskId: item.id,
+                                      parentSubId: null,
+                                    });
+                                    setNestedInputText('');
+                                  }}
+                                  hitSlop={8}
+                                  style={{ padding: 4 }}
+                                >
+                                  <Ionicons
+                                    name="add-circle-outline"
+                                    size={17}
+                                    color={theme.accent}
+                                  />
+                                </Pressable>
+                              )}
                               {!item.done && (
                                 <Pressable
                                   onPress={() => toggleWorkingOnTask(list.id, item.id)}
@@ -625,7 +842,70 @@ export const ChecklistScreen: React.FC = () => {
                               </Pressable>
                             </View>
 
-                            {item.children.length > 0 && (
+                            {isOutline ? (
+                              <>
+                                {nestedAddTarget?.listId === list.id &&
+                                  nestedAddTarget?.taskId === item.id &&
+                                  nestedAddTarget?.parentSubId === null && (
+                                    <View style={styles.nestedInputRow}>
+                                      <TextInput
+                                        {...webData({ role: 'input' })}
+                                        style={[
+                                          styles.nestedInput,
+                                          {
+                                            backgroundColor: theme.surfaceElevated,
+                                            borderColor: theme.accent,
+                                            borderRadius: theme.inputRadius,
+                                            color: theme.textPrimary,
+                                          },
+                                        ]}
+                                        placeholder={`Add sub-item under "${item.title}"...`}
+                                        placeholderTextColor={theme.textMuted}
+                                        value={nestedInputText}
+                                        onChangeText={setNestedInputText}
+                                        onSubmitEditing={handleAddNested}
+                                        autoFocus
+                                      />
+                                      <Pressable
+                                        onPress={handleAddNested}
+                                        style={[
+                                          styles.nestedAddBtn,
+                                          {
+                                            backgroundColor: theme.accent,
+                                            borderRadius: theme.buttonRadius,
+                                          },
+                                        ]}
+                                      >
+                                        <Ionicons
+                                          name="add"
+                                          size={18}
+                                          color={theme.accentText}
+                                        />
+                                      </Pressable>
+                                      <Pressable
+                                        onPress={() => setNestedAddTarget(null)}
+                                        hitSlop={6}
+                                        style={{ padding: 4 }}
+                                      >
+                                        <Ionicons
+                                          name="close"
+                                          size={18}
+                                          color={theme.textMuted}
+                                        />
+                                      </Pressable>
+                                    </View>
+                                  )}
+                                {item.children.length > 0 &&
+                                  !item.collapsed &&
+                                  renderOutlineChildren(
+                                    list.id,
+                                    item.id,
+                                    item.children,
+                                    1
+                                  )}
+                              </>
+                            ) : (
+                              item.children.length > 0 && (
                               <View style={styles.childrenWrap}>
                                 {item.children.map((sub) => {
                                   const subWorkers = !sub.done ? sub.workingBy || [] : [];
@@ -703,6 +983,7 @@ export const ChecklistScreen: React.FC = () => {
                                   );
                                 })}
                               </View>
+                              )
                             )}
                           </View>
                         );
@@ -1289,15 +1570,57 @@ const styles = StyleSheet.create({
     borderStyle: 'dashed',
   },
   bottomNewListText: { fontSize: 14, fontWeight: '700' },
-  modeRow: { flexDirection: 'row', gap: 8 },
+  modeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   modeCard: {
-    flex: 1,
+    width: '48%',
+    flexGrow: 1,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 4,
     paddingVertical: 10,
     paddingHorizontal: 6,
     borderWidth: 1,
+  },
+  outlineChevron: {
+    width: 22,
+    height: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 1,
+  },
+  bulletDot: { fontSize: 18, fontWeight: '800', lineHeight: 20 },
+  outlineNodeWrap: {
+    borderLeftWidth: 1.5,
+    paddingLeft: 10,
+    marginTop: 4,
+    gap: 4,
+  },
+  outlineNodeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 3,
+  },
+  outlineNodeText: { fontSize: 13, fontWeight: '600', flex: 1 },
+  nestedInputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 4,
+    marginLeft: 16,
+  },
+  nestedInput: {
+    flex: 1,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    fontSize: 13,
+  },
+  nestedAddBtn: {
+    width: 34,
+    height: 34,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   modeLabel: { fontSize: 11, fontWeight: '700', textAlign: 'center' },
   menuActionRow: {

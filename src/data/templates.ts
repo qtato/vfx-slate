@@ -1,4 +1,33 @@
-import type { ChecklistTask, ListMode, Project, VfxList, WorkerRef } from '../types/vfx';
+import type {
+  ChecklistTask,
+  ListMode,
+  Project,
+  SubTask,
+  VfxList,
+  WorkerRef,
+} from '../types/vfx';
+
+export function countAllSubTasks(nodes: SubTask[] | undefined): number {
+  if (!nodes || nodes.length === 0) return 0;
+  return nodes.reduce((sum, n) => sum + 1 + countAllSubTasks(n.children), 0);
+}
+
+function normalizeSubTasks(raw: unknown): SubTask[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.map((s: unknown) => {
+    const sub = (s && typeof s === 'object' ? s : {}) as Record<string, unknown>;
+    return {
+      id: typeof sub.id === 'string' ? sub.id : makeId('sub'),
+      title: typeof sub.title === 'string' ? sub.title : 'Sub-item',
+      done: Boolean(sub.done),
+      description: typeof sub.description === 'string' ? sub.description : undefined,
+      checkedBy: typeof sub.checkedBy === 'string' ? sub.checkedBy : undefined,
+      workingBy: Array.isArray(sub.workingBy) ? (sub.workingBy as WorkerRef[]) : [],
+      collapsed: Boolean(sub.collapsed),
+      children: normalizeSubTasks(sub.children),
+    };
+  });
+}
 
 export function formatWorkersLabel(
   workers: WorkerRef[] | undefined,
@@ -180,7 +209,9 @@ export function normalizeProject(raw: unknown): Project {
     const e = (entry && typeof entry === 'object' ? entry : {}) as Record<string, unknown>;
     if (Array.isArray(e.items)) {
       const mode: ListMode =
-        e.mode === 'single_choice' || e.mode === 'multi_choice'
+        e.mode === 'single_choice' ||
+        e.mode === 'multi_choice' ||
+        e.mode === 'outline'
           ? e.mode
           : 'checklist';
       return {
@@ -203,27 +234,9 @@ export function normalizeProject(raw: unknown): Project {
             workingBy: Array.isArray(item.workingBy)
               ? (item.workingBy as WorkerRef[])
               : [],
+            collapsed: Boolean(item.collapsed),
             comments: Array.isArray(item.comments) ? item.comments : [],
-            children: Array.isArray(item.children)
-              ? item.children.map((s: unknown) => {
-                  const sub = (s && typeof s === 'object' ? s : {}) as Record<
-                    string,
-                    unknown
-                  >;
-                  return {
-                    id: typeof sub.id === 'string' ? sub.id : makeId('sub'),
-                    title: typeof sub.title === 'string' ? sub.title : 'Sub-item',
-                    done: Boolean(sub.done),
-                    description:
-                      typeof sub.description === 'string' ? sub.description : undefined,
-                    checkedBy:
-                      typeof sub.checkedBy === 'string' ? sub.checkedBy : undefined,
-                    workingBy: Array.isArray(sub.workingBy)
-                      ? (sub.workingBy as WorkerRef[])
-                      : [],
-                  };
-                })
-              : [],
+            children: normalizeSubTasks(item.children),
             createdAt: typeof item.createdAt === 'string' ? item.createdAt : now,
           };
         }),

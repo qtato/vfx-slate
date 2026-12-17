@@ -2,7 +2,7 @@ import { Platform } from 'react-native';
 import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import * as Print from 'expo-print';
-import { normalizeProject } from '../data/templates';
+import { countAllSubTasks, normalizeProject } from '../data/templates';
 import type { ListMode, Project, VfxList } from '../types/vfx';
 
 export interface ListStats {
@@ -26,6 +26,20 @@ export function getListStats(list: VfxList): ListStats {
   const mode: ListMode = list.mode || 'checklist';
   const total = list.items.length;
   const done = list.items.filter((i) => i.done).length;
+
+  if (mode === 'outline') {
+    const totalNodes =
+      total +
+      list.items.reduce((sum, it) => sum + countAllSubTasks(it.children), 0);
+    return {
+      mode,
+      total: totalNodes,
+      done: 0,
+      percent: 100,
+      badgeLabel: `${totalNodes} ITEMS`,
+      isComplete: false,
+    };
+  }
 
   if (mode === 'single_choice') {
     const isComplete = done > 0;
@@ -67,6 +81,9 @@ export function getProjectStats(project: Project): ProjectStats {
   let doneItems = 0;
   project.lists.forEach((l) => {
     const mode = l.mode || 'checklist';
+    if (mode === 'outline') {
+      return;
+    }
     if (mode === 'single_choice' || mode === 'multi_choice') {
       if (l.items.length > 0) {
         totalItems += 1;

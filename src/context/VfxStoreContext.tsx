@@ -108,8 +108,22 @@ interface VfxStoreContextValue {
   deleteTask: (listId: string, taskId: string) => void;
 
   addSubTask: (listId: string, taskId: string, title: string) => void;
+  addNestedSubTask: (
+    listId: string,
+    taskId: string,
+    parentSubId: string | null,
+    title: string
+  ) => void;
   toggleSubTaskDone: (listId: string, taskId: string, subTaskId: string) => void;
   deleteSubTask: (listId: string, taskId: string, subTaskId: string) => void;
+  toggleTaskCollapsed: (listId: string, taskId: string) => void;
+  toggleSubTaskCollapsed: (listId: string, taskId: string, subTaskId: string) => void;
+  updateSubTaskTitle: (
+    listId: string,
+    taskId: string,
+    subTaskId: string,
+    title: string
+  ) => void;
 
   toggleWorkingOnTask: (
     listId: string,
@@ -693,10 +707,47 @@ export const VfxStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }));
   };
 
-  const addSubTask = (listId: string, taskId: string, title: string) => {
+  const mapSubTree = (
+    nodes: SubTask[] | undefined,
+    targetId: string,
+    updater: (node: SubTask) => SubTask
+  ): SubTask[] => {
+    if (!nodes || nodes.length === 0) return [];
+    return nodes.map((n) => {
+      if (n.id === targetId) return updater(n);
+      if (n.children && n.children.length > 0) {
+        return { ...n, children: mapSubTree(n.children, targetId, updater) };
+      }
+      return n;
+    });
+  };
+
+  const removeSubTree = (nodes: SubTask[] | undefined, targetId: string): SubTask[] => {
+    if (!nodes || nodes.length === 0) return [];
+    return nodes
+      .filter((n) => n.id !== targetId)
+      .map((n) =>
+        n.children && n.children.length > 0
+          ? { ...n, children: removeSubTree(n.children, targetId) }
+          : n
+      );
+  };
+
+  const addNestedSubTask: VfxStoreContextValue['addNestedSubTask'] = (
+    listId,
+    taskId,
+    parentSubId,
+    title
+  ) => {
     const clean = title.trim();
     if (!clean) return;
-    const sub: SubTask = { id: makeId('sub'), title: clean, done: false };
+    const sub: SubTask = {
+      id: makeId('sub'),
+      title: clean,
+      done: false,
+      collapsed: false,
+      children: [],
+    };
     mutateActiveProject((p) => ({
       ...p,
       lists: p.lists.map((l) =>
@@ -704,12 +755,31 @@ export const VfxStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           ? l
           : {
               ...l,
-              items: l.items.map((t) =>
-                t.id !== taskId ? t : { ...t, children: [...t.children, sub] }
-              ),
+              items: l.items.map((t) => {
+                if (t.id !== taskId) return t;
+                if (!parentSubId) {
+                  return {
+                    ...t,
+                    collapsed: false,
+                    children: [...t.children, sub],
+                  };
+                }
+                return {
+                  ...t,
+                  children: mapSubTree(t.children, parentSubId, (parent) => ({
+                    ...parent,
+                    collapsed: false,
+                    children: [...(parent.children || []), sub],
+                  })),
+                };
+              }),
             }
       ),
     }));
+  };
+
+  const addSubTask = (listId: string, taskId: string, title: string) => {
+    addNestedSubTask(listId, taskId, null, title);
   };
 
   const toggleSubTaskDone = (listId: string, taskId: string, subTaskId: string) => {
@@ -726,16 +796,12 @@ export const VfxStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                   ? t
                   : {
                       ...t,
-                      children: t.children.map((s) =>
-                        s.id !== subTaskId
-                          ? s
-                          : {
-                              ...s,
-                              done: !s.done,
-                              checkedBy: !s.done ? checker : undefined,
-                              workingBy: !s.done ? [] : s.workingBy,
-                            }
-                      ),
+                      children: mapSubTree(t.children, subTaskId, (s) => ({
+                        ...s,
+                        done: !s.done,
+                        checkedBy: !s.done ? checker : undefined,
+                        workingBy: !s.done ? [] : s.workingBy,
+                      })),
                     }
               ),
             }
@@ -754,7 +820,82 @@ export const VfxStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               items: l.items.map((t) =>
                 t.id !== taskId
                   ? t
-                  : { ...t, children: t.children.filter((s) => s.id !== subTaskId) }
+                  : { ...t, children: removeSubTree(t.children, subTaskId) }
+              ),
+            }
+      ),
+    }));
+  };
+
+  const toggleTaskCollapsed = (listId: string, taskId: string) => {
+    mutateActiveProject((p) => ({
+      ...p,
+      lists: p.lists.map((l) =>
+        l.id !== listId
+          ? l
+          : {
+              ...l,
+              items: l.items.map((t) =>
+                t.id !== taskId ? t : { ...t, collapsed: !t.collapsed }
+              ),
+            }
+      ),
+    }));
+  };
+
+  const toggleSubTaskCollapsed = (
+    listId: string,
+    taskId: string,
+    subTaskId: string
+  ) => {
+    mutateActiveProject((p) => ({
+      ...p,
+      lists: p.lists.map((l) =>
+        l.id !== listId
+          ? l
+          : {
+              ...l,
+              items: l.items.map((t) =>
+                t.id !== taskId
+                  ? t
+                  : {
+                      ...t,
+                      children: mapSubTree(t.children, subTaskId, (s) => ({
+                        ...s,
+                        collapsed: !s.collapsed,
+                      })),
+                    }
+              ),
+            }
+      ),
+    }));
+  };
+
+  const updateSubTaskTitle = (
+    listId: string,
+    taskId: string,
+    subTaskId: string,
+    title: string
+  ) => {
+    const clean = title.trim();
+    if (!clean) return;
+    mutateActiveProject((p) => ({
+      ...p,
+      lists: p.lists.map((l) =>
+        l.id !== listId
+          ? l
+          : {
+              ...l,
+              items: l.items.map((t) =>
+                t.id !== taskId
+                  ? t
+                  : {
+                      ...t,
+                      children: mapSubTree(t.children, subTaskId, (s) => ({
+                        ...s,
+                        title: clean,
+                      })),
+                    }
               ),
             }
       ),
@@ -817,14 +958,10 @@ export const VfxStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                   ? t
                   : {
                       ...t,
-                      children: t.children.map((s) =>
-                        s.id !== subTaskId
-                          ? s
-                          : {
-                              ...s,
-                              workingBy: toggleWorkerList(s.workingBy, targetMember),
-                            }
-                      ),
+                      children: mapSubTree(t.children, subTaskId, (s) => ({
+                        ...s,
+                        workingBy: toggleWorkerList(s.workingBy, targetMember),
+                      })),
                     }
               ),
             }
@@ -914,8 +1051,12 @@ export const VfxStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         toggleTaskDone,
         deleteTask,
         addSubTask,
+        addNestedSubTask,
         toggleSubTaskDone,
         deleteSubTask,
+        toggleTaskCollapsed,
+        toggleSubTaskCollapsed,
+        updateSubTaskTitle,
         toggleWorkingOnTask,
         toggleWorkingOnSubTask,
         addTaskComment,
