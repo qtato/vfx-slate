@@ -395,3 +395,129 @@ export function createDemoProject(): Project {
     ],
   };
 }
+
+export interface ActiveWorkEntry {
+  key: string;
+  listId: string;
+  listTitle: string;
+  listMode: ListMode;
+  taskId: string;
+  subId?: string;
+  title: string;
+  parentPath?: string;
+  description?: string;
+  workers: WorkerRef[];
+  isOutline: boolean;
+}
+
+export interface PersonWorkGroup {
+  uid: string;
+  name: string;
+  email?: string;
+  isMe: boolean;
+  entries: ActiveWorkEntry[];
+}
+
+export function hasWorkingInSubTree(
+  nodes: SubTask[] | undefined,
+  isOutline: boolean
+): boolean {
+  if (!nodes || nodes.length === 0) return false;
+  return nodes.some(
+    (sub) =>
+      ((isOutline || !sub.done) && (sub.workingBy?.length || 0) > 0) ||
+      hasWorkingInSubTree(sub.children, isOutline)
+  );
+}
+
+export function collectActiveWork(
+  project: Project,
+  currentWorkerId: string,
+  searchQuery = ''
+): { entries: ActiveWorkEntry[]; byPerson: PersonWorkGroup[] } {
+  const allEntries: ActiveWorkEntry[] = [];
+
+  for (const list of project.lists) {
+    const listMode: ListMode = list.mode || 'checklist';
+    const isOutline = listMode === 'outline';
+
+    for (const item of list.items) {
+      if ((isOutline || !item.done) && (item.workingBy?.length || 0) > 0) {
+        allEntries.push({
+          key: `${list.id}:${item.id}`,
+          listId: list.id,
+          listTitle: list.title,
+          listMode,
+          taskId: item.id,
+          title: item.title,
+          description: item.description,
+          workers: item.workingBy!,
+          isOutline,
+        });
+      }
+
+      const walkSub = (nodes: SubTask[] | undefined, ancestors: string[]) => {
+        if (!nodes || nodes.length === 0) return;
+        for (const sub of nodes) {
+          if ((isOutline || !sub.done) && (sub.workingBy?.length || 0) > 0) {
+            allEntries.push({
+              key: `${list.id}:${item.id}:${sub.id}`,
+              listId: list.id,
+              listTitle: list.title,
+              listMode,
+              taskId: item.id,
+              subId: sub.id,
+              title: sub.title,
+              parentPath: ancestors.join(' › '),
+              description: sub.description,
+              workers: sub.workingBy!,
+              isOutline,
+            });
+          }
+          walkSub(sub.children, [...ancestors, sub.title]);
+        }
+      };
+
+      walkSub(item.children, [item.title]);
+    }
+  }
+
+  const q = searchQuery.trim().toLowerCase();
+  const entries = q
+    ? allEntries.filter(
+        (e) =>
+          e.title.toLowerCase().includes(q) ||
+          e.listTitle.toLowerCase().includes(q) ||
+          (e.parentPath || '').toLowerCase().includes(q) ||
+          (e.description || '').toLowerCase().includes(q) ||
+          e.workers.some((w) => w.name.toLowerCase().includes(q))
+      )
+    : allEntries;
+
+  const map = new Map<string, PersonWorkGroup>();
+  for (const entry of entries) {
+    for (const w of entry.workers) {
+      let group = map.get(w.uid);
+      if (!group) {
+        group = {
+          uid: w.uid,
+          name: w.name,
+          email: w.email,
+          isMe: w.uid === currentWorkerId,
+          entries: [],
+        };
+        map.set(w.uid, group);
+      }
+      if (!group.entries.some((x) => x.key === entry.key)) {
+        group.entries.push(entry);
+      }
+    }
+  }
+
+  const byPerson = Array.from(map.values()).sort((a, b) => {
+    if (a.isMe !== b.isMe) return a.isMe ? -1 : 1;
+    return a.name.toLowerCase().localeCompare(b.name.toLowerCase());
+  });
+
+  return { entries, byPerson };
+}

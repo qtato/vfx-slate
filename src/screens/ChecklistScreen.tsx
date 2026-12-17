@@ -16,7 +16,9 @@ import { webData } from '../theme/webProps';
 import { useDesktopColumns, useIsDesktop } from '../hooks/useIsDesktop';
 import {
   VFX_LIST_PRESETS,
+  collectActiveWork,
   formatWorkersLabel,
+  hasWorkingInSubTree,
   type VfxListPresetId,
 } from '../data/templates';
 import { getListStats, getProjectStats } from '../utils/exportReport';
@@ -90,7 +92,7 @@ export const ChecklistScreen: React.FC = () => {
     currentWorkerId,
   } = useVfxStore();
 
-  const [filter, setFilter] = useState<'all' | 'todo' | 'working' | 'done'>('all');
+  const [filter, setFilter] = useState<'all' | 'todo' | 'working' | 'done' | 'crew'>('all');
   const [search, setSearch] = useState('');
   const [quickInputs, setQuickInputs] = useState<Record<string, string>>({});
   const [nestedAddTarget, setNestedAddTarget] = useState<{
@@ -127,6 +129,22 @@ export const ChecklistScreen: React.FC = () => {
   const stats = useMemo(
     () => (activeProject ? getProjectStats(activeProject) : null),
     [activeProject]
+  );
+
+  const totalActiveWorkCount = useMemo(
+    () =>
+      activeProject
+        ? collectActiveWork(activeProject, currentWorkerId).entries.length
+        : 0,
+    [activeProject, currentWorkerId]
+  );
+
+  const activeWork = useMemo(
+    () =>
+      activeProject
+        ? collectActiveWork(activeProject, currentWorkerId, search)
+        : { entries: [], byPerson: [] },
+    [activeProject, currentWorkerId, search]
   );
 
   const detailTask = useMemo(() => {
@@ -487,7 +505,7 @@ export const ChecklistScreen: React.FC = () => {
             onChangeText={setSearch}
           />
           <View style={styles.filterRow}>
-            {(['all', 'todo', 'working', 'done'] as const).map((f) => {
+            {(['all', 'todo', 'working', 'done', 'crew'] as const).map((f) => {
               const active = filter === f;
               return (
                 <Pressable
@@ -513,7 +531,11 @@ export const ChecklistScreen: React.FC = () => {
                       ? 'To Do'
                       : f === 'working'
                       ? 'Working'
-                      : 'Done'}
+                      : f === 'done'
+                      ? 'Done'
+                      : totalActiveWorkCount > 0
+                      ? `By Person (${totalActiveWorkCount})`
+                      : 'By Person'}
                   </Text>
                 </Pressable>
               );
@@ -521,8 +543,237 @@ export const ChecklistScreen: React.FC = () => {
           </View>
         </View>
 
-        {/* Lists */}
-        {activeProject.lists.length === 0 ? (
+        {/* Lists or By-Person Active Work */}
+        {filter === 'crew' ? (
+          activeWork.byPerson.length === 0 ? (
+            <View
+              style={[
+                styles.emptyListBox,
+                {
+                  backgroundColor: theme.surface,
+                  borderColor: theme.border,
+                  borderRadius: theme.cardRadius,
+                  alignItems: 'center',
+                  gap: 8,
+                },
+              ]}
+            >
+              <Ionicons name="hand-left-outline" size={28} color={theme.textMuted} />
+              <Text style={[styles.emptyTitle, { color: theme.textPrimary, fontSize: 15 }]}>
+                {search.trim()
+                  ? 'No active work matches your search'
+                  : 'Nobody is working on anything yet'}
+              </Text>
+              <Text style={[styles.emptySub, { color: theme.textSecondary }]}>
+                Tap the hand icon on any item or sub-item to mark that you're working on it.
+              </Text>
+            </View>
+          ) : (
+            <View style={{ gap: spacing.md }}>
+              <Text style={{ color: theme.textSecondary, fontSize: 12, fontWeight: '600' }}>
+                {`${activeWork.byPerson.length} ${
+                  activeWork.byPerson.length === 1 ? 'person' : 'people'
+                } working on ${activeWork.entries.length} ${
+                  activeWork.entries.length === 1 ? 'item' : 'items'
+                }`}
+              </Text>
+              <View style={isDesktop ? styles.desktopGrid : styles.mobileStack}>
+                {activeWork.byPerson.map((group) => {
+                  const initials = group.name
+                    .split(/\s+/)
+                    .filter(Boolean)
+                    .slice(0, 2)
+                    .map((p) => p[0]?.toUpperCase() || '')
+                    .join('') || '?';
+
+                  return (
+                    <View
+                      key={group.uid}
+                      {...webData({ role: 'card' })}
+                      style={[
+                        styles.listCard,
+                        {
+                          backgroundColor: theme.surface,
+                          borderColor: group.isMe ? theme.info : theme.border,
+                          borderRadius: theme.cardRadius,
+                        },
+                        isDesktop && {
+                          width: cols === 3 ? '32%' : '48.8%',
+                          minWidth: 320,
+                          flexGrow: 1,
+                        },
+                      ]}
+                    >
+                      <View
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 10,
+                          marginBottom: 4,
+                        }}
+                      >
+                        <View
+                          style={{
+                            width: 30,
+                            height: 30,
+                            borderRadius: 15,
+                            backgroundColor: group.isMe ? theme.infoSoft : theme.accentSoft,
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                          }}
+                        >
+                          <Text
+                            style={{
+                              color: group.isMe ? theme.info : theme.accent,
+                              fontWeight: '800',
+                              fontSize: 12,
+                            }}
+                          >
+                            {initials}
+                          </Text>
+                        </View>
+                        <Text
+                          style={{
+                            flex: 1,
+                            color: theme.textPrimary,
+                            fontWeight: '800',
+                            fontSize: 15,
+                          }}
+                          numberOfLines={1}
+                        >
+                          {group.name}
+                          {group.isMe ? ' (You)' : ''}
+                        </Text>
+                        <Badge
+                          label={`${group.entries.length} active`}
+                          color={theme.info}
+                          bgColor={theme.infoSoft}
+                        />
+                      </View>
+
+                      {group.entries.map((entry) => {
+                        const iAmWorking = entry.workers.some(
+                          (w) => w.uid === currentWorkerId
+                        );
+                        const others = entry.workers.filter((w) => w.uid !== group.uid);
+
+                        return (
+                          <View
+                            key={entry.key}
+                            style={{
+                              borderTopWidth: 1,
+                              borderTopColor: theme.border,
+                              paddingVertical: 10,
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              gap: 10,
+                            }}
+                          >
+                            {!entry.isOutline ? (
+                              <Pressable
+                                onPress={() =>
+                                  entry.subId
+                                    ? toggleSubTaskDone(
+                                        entry.listId,
+                                        entry.taskId,
+                                        entry.subId
+                                      )
+                                    : toggleTaskDone(entry.listId, entry.taskId)
+                                }
+                                hitSlop={6}
+                              >
+                                <Ionicons
+                                  name="square-outline"
+                                  size={20}
+                                  color={theme.textMuted}
+                                />
+                              </Pressable>
+                            ) : (
+                              <Text
+                                style={{
+                                  color: theme.accent,
+                                  fontSize: 16,
+                                  fontWeight: '900',
+                                  width: 20,
+                                  textAlign: 'center',
+                                }}
+                              >
+                                •
+                              </Text>
+                            )}
+
+                            <Pressable
+                              style={{ flex: 1 }}
+                              onPress={() =>
+                                setDetailTarget({
+                                  listId: entry.listId,
+                                  taskId: entry.taskId,
+                                })
+                              }
+                            >
+                              <Text
+                                style={{
+                                  color: theme.textPrimary,
+                                  fontWeight: '700',
+                                  fontSize: 14,
+                                }}
+                              >
+                                {entry.title}
+                              </Text>
+                              <Text
+                                style={{
+                                  color: theme.textMuted,
+                                  fontSize: 11,
+                                  marginTop: 2,
+                                }}
+                                numberOfLines={2}
+                              >
+                                {entry.parentPath
+                                  ? `${entry.listTitle} › ${entry.parentPath}`
+                                  : entry.listTitle}
+                              </Text>
+                              {others.length > 0 && (
+                                <View style={{ marginTop: 4, alignSelf: 'flex-start' }}>
+                                  <Badge
+                                    label={`with ${others
+                                      .map((o) => (o.uid === currentWorkerId ? 'You' : o.name))
+                                      .join(', ')}`}
+                                    color={theme.info}
+                                    bgColor={theme.infoSoft}
+                                  />
+                                </View>
+                              )}
+                            </Pressable>
+
+                            <Pressable
+                              onPress={() =>
+                                entry.subId
+                                  ? toggleWorkingOnSubTask(
+                                      entry.listId,
+                                      entry.taskId,
+                                      entry.subId
+                                    )
+                                  : toggleWorkingOnTask(entry.listId, entry.taskId)
+                              }
+                              hitSlop={6}
+                              style={{ padding: 4 }}
+                            >
+                              <Ionicons
+                                name={iAmWorking ? 'hand-left' : 'hand-left-outline'}
+                                size={16}
+                                color={iAmWorking ? theme.info : theme.textMuted}
+                              />
+                            </Pressable>
+                          </View>
+                        );
+                      })}
+                    </View>
+                  );
+                })}
+              </View>
+            </View>
+          )
+        ) : activeProject.lists.length === 0 ? (
           <View
             style={[
               styles.emptyListBox,
@@ -553,10 +804,9 @@ export const ChecklistScreen: React.FC = () => {
                 return false;
               }
               if (filter === 'working') {
-                const itemWorking = !item.done && (item.workingBy?.length || 0) > 0;
-                const subWorking = item.children.some(
-                  (s) => !s.done && (s.workingBy?.length || 0) > 0
-                );
+                const itemWorking =
+                  (isOutline || !item.done) && (item.workingBy?.length || 0) > 0;
+                const subWorking = hasWorkingInSubTree(item.children, isOutline);
                 if (!itemWorking && !subWorking) return false;
               }
               if (!q) return true;
@@ -567,6 +817,10 @@ export const ChecklistScreen: React.FC = () => {
                 item.children.some((s) => s.title.toLowerCase().includes(q))
               );
             });
+
+            if (filter === 'working' && visibleItems.length === 0) {
+              return null;
+            }
 
             return (
               <View
@@ -1625,7 +1879,7 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     fontSize: 13,
   },
-  filterRow: { flexDirection: 'row', gap: 8 },
+  filterRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   filterChip: {
     paddingHorizontal: 14,
     paddingVertical: 6,
